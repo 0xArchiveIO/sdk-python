@@ -114,7 +114,7 @@ First served instant of each dataset, as `client.capabilities()` reports it (tim
 | Lighter | Trades from 2025-01-17 08:43; candles from 2025-08-01; funding, OI and price history from 2025-08-25 15:28; order book from 2026-01-29 02:13; L3 from 2026-03-05 03:33; liquidations from 2026-06-10 | Exact starts vary by market. Maker/taker trade context; L3 caps at 250 orders per side; funding/OI update at ~10s. |
 | Lighter on Robinhood Chain | Trades and liquidations from 2026-06-26 20:10:26 UTC (venue launch); candles from 2026-06-26 20:10; order book, OI, funding and price history from 2026-08-22 18:43 | The second Lighter deployment: USDG-quoted perps (`BTC`) and spot markets (`AAPL-USDG`); `client.rh_lighter.instruments.list()` lists them. No L3. |
 | Build-and-above datasets | Trade intent hourly from 2025-05-25 15:00 (HIP-3 from 2025-10-13 12:00), minute intervals from 2026-07-14 00:00, second intervals for the last 3 days; USDC flows from 2025-09-27 09:33; breadth above the 5-day moving average from 2025-03-27 (HIP-3 from 2025-12-27), each longer average later; positioning for the current window only; the momentum factor from 2025-05-24 01:00 | Included with the Build, Pro, Scale and Enterprise plans. See [Build-and-Above Datasets](#build-and-above-datasets). |
-| Account positions | Hyperliquid change log from 2025-05-25, HIP-3 from 2025-10-13, hourly history from 2026-06-07; Lighter mainnet from 2025-01-17, Robinhood Chain from 2026-06-26 | Live snapshots every 5 minutes (Hyperliquid, HIP-3) or 2 minutes (Lighter). See [Account Positions](#account-positions). |
+| Account positions | Hyperliquid change log from 2025-05-25, HIP-3 from 2025-10-13, hourly history from 2026-06-07; wallet funding payments from 2025-09-27 10:00 (HIP-3 from 2025-10-13 13:00); Lighter mainnet from 2025-01-17, Robinhood Chain from 2026-06-26 | Live snapshots every 5 minutes (Hyperliquid, HIP-3) or 2 minutes (Lighter). See [Account Positions](#account-positions). |
 
 `client.capabilities()` returns the first served instant of every datatype on every venue, and `client.symbols.list()` the coverage of each symbol, so a market listed later starts later. See [Capabilities](#capabilities). Free plans read the most recent 30 days of these datasets, except the Build-and-above datasets, which Free does not include. From November 23, 2026, after an account's first 30 days, Free data runs through yesterday (UTC); today's data and live streams need Build.
 
@@ -1475,7 +1475,7 @@ Hyperliquid core and HIP-3 also have `trigger_levels()` and `trigger_levels_hist
 
 ### Account Positions
 
-What an account holds, now or at any instant, plus hourly history, the change log of every fill that moved a position, account summaries, and market-wide listings. Available on four clients with the same method names:
+What an account holds, now or at any instant, plus hourly history, the change log of every fill that moved a position, account summaries, wallet funding payments (Hyperliquid and HIP-3), and market-wide listings. Available on four clients with the same method names:
 
 | Client | Account key | Change log from | Hourly history from | Live snapshot |
 |--------|-------------|-----------------|---------------------|---------------|
@@ -1515,6 +1515,16 @@ lighter_hourly = client.rh_lighter.positions.account_history(4521, start=day_ago
 
 # HIP-3: dex narrows a wallet to one dex; symbols are case-sensitive
 hip3 = client.hyperliquid.hip3.positions.get("0xabc...", dex="xyz")
+
+# Funding the wallet paid or received: one row per position per hourly
+# settlement, at most 31 days per request; the iterator splits longer ranges
+funding = client.hyperliquid.positions.funding_payments("0xabc...", start=day_ago, end=now, symbol="BTC")
+for f in funding.data:
+    print(f.timestamp, f.position_size, f.funding_rate, f.funding_amount, f.direction)
+for f in client.hyperliquid.hip3.positions.iterate_funding_payments(
+    "0xabc...", start=now - timedelta(days=90), end=now, dex="xyz"
+):
+    print(f.timestamp, f.symbol, f.funding_amount)
 
 # Every open position in a market, largest value first; totals on the first page
 page = client.hyperliquid.positions.market("BTC", side="long", min_value=1_000_000)
@@ -1556,12 +1566,15 @@ async for leg in client.lighter.positions.aiterate_changes(4521, start=..., end=
 | `get(key, *, timestamp, symbol, dex, cursor, limit)` | `CursorResponse[WalletPositions]`: `positions`, `account`, `account_seen` |
 | `history(key, *, start, end, symbol, dex, cursor, limit)` | Hourly `Position` rows |
 | `changes(key, *, start, end, symbol, dex, cursor, limit)` | `PositionChange` legs |
+| `funding_payments(address, *, start, end, symbol, dex, cursor, limit)` | `FundingPayment` rows: the funding a wallet paid or received, at most 31 days per request (Hyperliquid and HIP-3 only) |
 | `market(symbol, *, hour, side, min_value, include_system, cursor, limit)` | `MarketPosition` rows; `meta.totals` on the first page |
 | `market_summary(symbol, *, start, end, include_system, cursor, limit)` | `MarketPositionsSummary` (one now, or one per hour) |
 | `all(hour, *, include_system, cursor, limit)` | `MarketPosition` rows across every market at one hour |
 | `account(key, *, dex)` | `AccountSummary` rows at the latest live snapshot: the clearinghouse summary on Hyperliquid and HIP-3, position aggregates on Lighter |
 | `account_history(key, *, start, end, dex, cursor, limit)` | Hourly `AccountSummary` rows (on Lighter, one per hour, at most 744 per page) |
+| `iterate_funding_payments(address, *, start, end, symbol, dex, limit)` | `FundingPayment` rows over a range of any length: windows of at most 31 days, cursors followed inside each (Hyperliquid and HIP-3 only) |
 | `iterate_history`, `iterate_changes`, `iterate_market`, `iterate_market_summary`, `iterate_all`, `iterate_account_history` | Iterators that follow `next_cursor` for you |
+| `afunding_payments`, `aiterate_funding_payments` and the other `a`-prefixed methods | Async versions |
 | `client.lighter.accounts.by_l1(l1_address, *, cursor, limit)` | `LighterL1Accounts`: `l1_address`, `total_accounts`, `accounts` (Lighter mainnet only) |
 
 `key` is a 0x address on Hyperliquid and HIP-3 and an integer account index on Lighter. `dex` applies to HIP-3 and `include_system` to Lighter. Timestamps accept Unix milliseconds, ISO strings, or datetimes, and a time without a time zone is UTC; `hour` must be an exact UTC hour.
@@ -1569,10 +1582,11 @@ async for leg in client.lighter.positions.aiterate_changes(4521, start=..., end=
 Things to know:
 
 - **Numbers are decimal strings.** A flat position is `"0"`. A value is `None` when it is unknown, never a guess.
-- **`meta`** carries the context of every response: `as_of` (the instant the state describes), `snapshot_ts`, `source` (`snapshot`, `reconstructed`, or `changes`), `quality`, `stale` (the live snapshot is older than 12 minutes), `built_through` (reads are clamped to it; `clamped_to` and `requested_end` show when they were), `finalized_through` (everything before it is final), and `totals` on market listings.
+- **`meta`** carries the context of every response: `as_of` (the instant the state describes), `snapshot_ts`, `source` (`snapshot`, `reconstructed`, `changes`, or `funding`), `quality`, `stale` (the live snapshot is older than 12 minutes), `built_through` (reads are clamped to it; `clamped_to` and `requested_end` show when they were), `finalized_through` (everything before it is final), and `totals` on market listings.
 - **Quality is per row.** `quality` is `complete`, `partial` (for example no mark), or `degraded`; Lighter rows can also be `preliminary`, `unreconciled`, or `incomplete`.
 - **Empty results are explained.** When a wallet has no open positions, `account_seen` is `flat`, `never_seen` (no activity recorded in the covered history; see `meta.notice` and `meta.coverage_from`), or `outside_coverage`.
 - **Cursors are bound to their request.** Pass `next_cursor` back with every other argument unchanged. If the snapshot a market cursor was paging is replaced, the API answers 409 (`OxArchiveError.code == 409`); restart without a cursor.
+- **Funding payments.** `funding_payments()` returns one `FundingPayment` per position per hourly settlement, ordered by `timestamp` then `symbol`, with `position_size`, `funding_rate`, `funding_amount` and `direction` (`received`, `paid` or `none`). `funding_amount` is the wallet's cash flow in the market's collateral, which is not USDC on every HIP-3 market: positive when received, negative when paid. `start` defaults to 24 hours before `end` and `end` to now; one request covers at most 31 days, and a longer window is refused with HTTP 400 (`invalid_parameter`). A funding cursor is bound to the window, so pass the same explicit `start` and `end` with it: the SDK raises `ValueError` for a `cursor` without `end`. `iterate_funding_payments()` takes `start` and `end` (`start` must be before `end`), splits the range into windows of at most 31 days, and follows every page of each. Funding payments start 2025-09-27 10:00 UTC on Hyperliquid and 2025-10-13 13:00 UTC on HIP-3; a window that ends before then returns no rows, with `meta.coverage_from` and `meta.notice`. Billed at 1,000 rows per credit, with a minimum of 1 credit per request.
 - **Billing and limits.** Position rows are billed like trades, 1,000 rows per credit; `account()`, `account_history()`, and `by_l1()` are billed at the per-request minimum. Wallet routes return up to 5,000 rows per page (default 500), market routes up to 2,000 (default 100), bulk `all()` up to 2,000 (default 1,000), and summary series up to 168 hours per page.
 
 ### Wallet Classification
@@ -2943,8 +2957,8 @@ from oxarchive.types import (
     LiquidationVolume, CoinFreshness, CoinSummary, PriceSnapshot,
     WsReplaySnapshot, LighterLiveTrade, LighterMarketContext, LighterMarketContextUpdate,
     LighterLiquidation, LighterLiquidationVolume, ResponseMeta,
-    Position, PositionChange, MarketPosition, MarketPositionsSummary, AccountSummary,
-    WalletPositions, LighterL1Accounts,
+    Position, PositionChange, FundingPayment, MarketPosition, MarketPositionsSummary,
+    AccountSummary, WalletPositions, LighterL1Accounts,
     CvdBucket, Hip3OracleExternalPrice, Hip4Question, WalletClassification, SymbolEntry,
     TradeIntentBucket, UsdcFlowEvent, UsdcFlowVolumeBucket, BreadthMaReading, PositioningReading,
     MomentumScore, MomentumReturn, MomentumHolding,

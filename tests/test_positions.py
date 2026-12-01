@@ -18,6 +18,7 @@ from _mock_api import envelope, mock_client
 from oxarchive import (
     AccountSummary,
     CursorResponse,
+    FundingPayment,
     LighterL1Accounts,
     MarketPosition,
     MarketPositionsSummary,
@@ -1099,3 +1100,256 @@ def test_response_meta_keeps_unknown_fields_and_empty_instants() -> None:
     assert meta.as_of is None
     assert meta.totals == {"future": 1}
     assert meta.model_extra == {"new_field": "x"}
+
+
+# ---------------------------------------------------------------------------
+# Funding payments
+# ---------------------------------------------------------------------------
+
+FUNDING_ROW: dict[str, Any] = {
+    "timestamp": "2026-11-06T00:00:00.025Z",
+    "symbol": "BTC",
+    "coin": "BTC",
+    "position_size": "-2328.12331",
+    "funding_rate": "0.0000125",
+    "funding_amount": "2214.350833",
+    "direction": "received",
+    "block_number": 1210632898,
+}
+FUNDING_ROW_2: dict[str, Any] = {
+    **FUNDING_ROW,
+    "timestamp": "2026-11-06T01:00:00.095Z",
+    "funding_amount": "2221.407957",
+    "block_number": 1210684428,
+}
+F_START = "2026-11-06T00:00:00Z"
+F_END = "2026-11-06T02:00:00Z"
+F_START_MS = 1793923200000
+F_END_MS = F_START_MS + 7_200_000
+DAY_MS = 86_400_000
+
+
+def test_funding_payments_core_path_query_and_parsing() -> None:
+    client, api = mock_client(
+        lambda path, q: envelope([FUNDING_ROW, FUNDING_ROW_2], source="funding", has_more=False)
+    )
+
+    page = client.hyperliquid.positions.funding_payments(
+        ADDRESS, start=F_START, end=F_END, symbol="btc", limit=5000
+    )
+
+    assert api.calls == [
+        (
+            f"/v1/hyperliquid/wallets/{ADDRESS}/funding",
+            {"start": str(F_START_MS), "end": str(F_END_MS), "symbol": "BTC", "limit": "5000"},
+        )
+    ]
+    assert len(page.data) == 2 and all(isinstance(r, FundingPayment) for r in page.data)
+    first = page.data[0]
+    assert first.timestamp == _utc("2026-11-06T00:00:00.025Z")
+    assert first.position_size == "-2328.12331" and first.funding_rate == "0.0000125"
+    assert first.funding_amount == "2214.350833" and first.direction == "received"
+    assert first.block_number == 1210632898 and first.dex is None
+    assert page.meta is not None and page.meta.source == "funding"
+    assert page.next_cursor is None
+
+
+def test_funding_payments_defaults_send_no_window() -> None:
+    client, api = mock_client(lambda path, q: envelope([], source="funding"))
+    client.hyperliquid.positions.funding_payments(ADDRESS)
+    assert api.calls == [(f"/v1/hyperliquid/wallets/{ADDRESS}/funding", {})]
+
+
+def test_hip3_funding_payments_path_and_dex() -> None:
+    # The API serves HIP-3 rows under the dex-prefixed name in both fields.
+    row = {**FUNDING_ROW, "dex": "xyz", "symbol": "xyz:GOLD", "coin": "xyz:GOLD"}
+    client, api = mock_client(lambda path, q: envelope([row], source="funding"))
+
+    page = client.hyperliquid.hip3.positions.funding_payments(
+        ADDRESS, start=F_START_MS, end=F_END_MS, symbol="xyz:GOLD", dex="xyz", cursor="c1"
+    )
+
+    assert api.calls == [
+        (
+            f"/v1/hyperliquid/hip3/wallets/{ADDRESS}/funding",
+            {
+                "start": str(F_START_MS),
+                "end": str(F_END_MS),
+                "symbol": "xyz:GOLD",
+                "dex": "xyz",
+                "cursor": "c1",
+            },
+        )
+    ]
+    assert page.data[0].dex == "xyz" and page.data[0].symbol == "xyz:GOLD"
+    assert page.data[0].coin == "xyz:GOLD"
+
+
+def test_core_funding_payments_rejects_dex() -> None:
+    client, _ = mock_client(lambda path, q: envelope([]))
+    with pytest.raises(ValueError):
+        client.hyperliquid.positions.funding_payments(ADDRESS, dex="xyz")
+
+
+def test_funding_payment_null_fields_and_missing_block_number() -> None:
+    row = {
+        "timestamp": "2026-11-06T00:00:00.025Z",
+        "symbol": "ETH",
+        "coin": "ETH",
+        "position_size": None,
+        "funding_rate": None,
+        "funding_amount": None,
+        "direction": "none",
+    }
+    client, _ = mock_client(lambda path, q: envelope([row], source="funding"))
+
+    got = client.hyperliquid.positions.funding_payments(ADDRESS).data[0]
+
+    assert got.position_size is None and got.funding_rate is None
+    assert got.funding_amount is None and got.direction == "none"
+    assert got.block_number is None
+
+
+def test_funding_payments_before_coverage_returns_notice() -> None:
+    client, _ = mock_client(
+        lambda path, q: envelope(
+            [],
+            source="funding",
+            coverage_from="2025-09-27T10:00:00Z",
+            notice="Funding payments start 2025-09-27T10:00:00Z.",
+        )
+    )
+    page = client.hyperliquid.positions.funding_payments(ADDRESS, start=1, end=2)
+    assert page.data == []
+    assert page.meta is not None and page.meta.coverage_from == _utc("2025-09-27T10:00:00Z")
+    assert page.meta.notice is not None
+
+
+def test_funding_payments_window_over_31_days_is_a_400() -> None:
+    message = (
+        "Funding payments are served for at most 31 days per request. Narrow start and "
+        "end, and page through longer histories one window at a time."
+    )
+    client, _ = mock_client(
+        lambda path, q: httpx.Response(
+            400, json={"error_code": "invalid_parameter", "param": "start", "error": message}
+        )
+    )
+    with pytest.raises(OxArchiveError) as caught:
+        client.hyperliquid.positions.funding_payments(ADDRESS, start=0, end=32 * DAY_MS)
+    assert "31 days" in str(caught.value)
+
+
+def test_iterate_funding_payments_follows_cursors() -> None:
+    pages = {
+        None: envelope([FUNDING_ROW], next_cursor="c2", has_more=True, source="funding"),
+        "c2": envelope([FUNDING_ROW_2], has_more=False, source="funding"),
+    }
+    client, api = mock_client(lambda path, q: pages[q.get("cursor")])
+
+    rows = list(
+        client.hyperliquid.positions.iterate_funding_payments(
+            ADDRESS, start=F_START, end=F_END, symbol="BTC", limit=1
+        )
+    )
+
+    assert [r.funding_amount for r in rows] == ["2214.350833", "2221.407957"]
+    base = {"start": str(F_START_MS), "end": str(F_END_MS), "symbol": "BTC", "limit": "1"}
+    path = f"/v1/hyperliquid/wallets/{ADDRESS}/funding"
+    assert api.calls == [(path, base), (path, {**base, "cursor": "c2"})]
+
+
+def test_iterate_funding_payments_splits_70_days_into_31_31_8() -> None:
+    def respond(path: str, q: dict[str, str]) -> dict[str, Any]:
+        if q.get("cursor") == "mid":
+            return envelope([_with(FUNDING_ROW, block_number=2)], has_more=False)
+        if q["start"] == str(0):
+            return envelope([FUNDING_ROW], next_cursor="mid", has_more=True)
+        return envelope([_with(FUNDING_ROW, block_number=int(q["start"]) // DAY_MS)])
+
+    client, api = mock_client(respond)
+
+    rows = list(
+        client.hyperliquid.hip3.positions.iterate_funding_payments(
+            ADDRESS, start=0, end=70 * DAY_MS, symbol="xyz:GOLD", dex="xyz", limit=10
+        )
+    )
+
+    spans = [(int(q["start"]), int(q["end"])) for _, q in api.calls if "cursor" not in q]
+    assert spans == [(0, 31 * DAY_MS), (31 * DAY_MS, 62 * DAY_MS), (62 * DAY_MS, 70 * DAY_MS)]
+    assert len(api.calls) == 4
+    for path, q in api.calls:
+        assert path == f"/v1/hyperliquid/hip3/wallets/{ADDRESS}/funding"
+        assert q["symbol"] == "xyz:GOLD" and q["dex"] == "xyz" and q["limit"] == "10"
+    assert api.calls[1][1]["cursor"] == "mid"
+    assert api.calls[1][1]["start"] == "0" and api.calls[1][1]["end"] == str(31 * DAY_MS)
+    assert [r.block_number for r in rows] == [1210632898, 2, 31, 62]
+
+
+def test_iterate_funding_payments_exact_window_is_one_request() -> None:
+    client, api = mock_client(lambda path, q: envelope([]))
+    list(client.hyperliquid.positions.iterate_funding_payments(ADDRESS, start=0, end=31 * DAY_MS))
+    assert api.calls == [
+        (f"/v1/hyperliquid/wallets/{ADDRESS}/funding", {"start": "0", "end": str(31 * DAY_MS)})
+    ]
+
+
+def test_iterate_funding_payments_refuses_start_not_before_end() -> None:
+    client, api = mock_client(lambda path, q: envelope([]))
+    hl = client.hyperliquid.positions
+    with pytest.raises(ValueError, match="start must be before end"):
+        hl.iterate_funding_payments(ADDRESS, start=F_END, end=F_START)
+    with pytest.raises(ValueError, match="start must be before end"):
+        hl.iterate_funding_payments(ADDRESS, start=5, end=5)
+    with pytest.raises(ValueError, match="start must be before end"):
+        hl.aiterate_funding_payments(ADDRESS, start=F_END, end=F_START)
+    with pytest.raises(ValueError):
+        client.hyperliquid.positions.iterate_funding_payments(
+            ADDRESS, start=F_START, end=F_END, dex="xyz"
+        )
+    assert api.calls == []
+
+
+def test_funding_payments_refuses_a_cursor_without_end() -> None:
+    client, api = mock_client(lambda path, q: envelope([]))
+    with pytest.raises(ValueError, match="end is required with a cursor"):
+        client.hyperliquid.positions.funding_payments(ADDRESS, cursor="c1")
+    with pytest.raises(ValueError, match="end is required with a cursor"):
+        client.hyperliquid.hip3.positions.funding_payments(
+            ADDRESS, start=F_START, dex="xyz", cursor="c1"
+        )
+
+    async def run() -> None:
+        with pytest.raises(ValueError, match="end is required with a cursor"):
+            await client.hyperliquid.positions.afunding_payments(
+                ADDRESS, start=F_START, cursor="c1"
+            )
+        await client.aclose()
+
+    asyncio.run(run())
+    assert api.calls == []
+
+
+def test_async_funding_payments_match_sync() -> None:
+    def respond(path: str, q: dict[str, str]) -> dict[str, Any]:
+        if q.get("cursor") == "c2":
+            return envelope([FUNDING_ROW_2], has_more=False, source="funding")
+        return envelope([FUNDING_ROW], next_cursor="c2", has_more=True, source="funding")
+
+    client, api = mock_client(respond)
+    hl = client.hyperliquid.positions
+
+    async def run() -> tuple[Any, list[FundingPayment], list[FundingPayment]]:
+        page = await hl.afunding_payments(ADDRESS, start=F_START, end=F_END)
+        short = [r async for r in hl.aiterate_funding_payments(ADDRESS, start=F_START, end=F_END)]
+        long = [r async for r in hl.aiterate_funding_payments(ADDRESS, start=0, end=70 * DAY_MS)]
+        await client.aclose()
+        return page, short, long
+
+    page, short, long = asyncio.run(run())
+
+    assert page.data[0].funding_amount == "2214.350833" and page.next_cursor == "c2"
+    assert len(short) == 2
+    assert len(long) == 6
+    starts = [q["start"] for _, q in api.calls[3:] if "cursor" not in q]
+    assert starts == ["0", str(31 * DAY_MS), str(62 * DAY_MS)]
