@@ -330,6 +330,45 @@ def test_symbols_still_parse_the_older_symbols_key() -> None:
     assert [r.symbol for r in asyncio.run(client.symbols.alist())] == ["BTC"]
 
 
+def test_symbols_exchange_filter_reads_the_versioned_data_array() -> None:
+    client, api = mock_client(lambda p, q: envelope([SYMBOL_ROW]))
+    rows = client.symbols.list(exchange=["hyperliquid", "spot"])
+    assert [r.symbol for r in rows] == ["BTC"]
+    assert api.calls == [("/v1/symbols", {"exchange": "hyperliquid,spot"})]
+
+
+def test_symbols_unknown_exchange_raises_the_typed_error() -> None:
+    body = {
+        "success": False,
+        "code": 400,
+        "error_code": "invalid_parameter",
+        "error": (
+            "Invalid exchange 'binance'. Use one of: hyperliquid, hip3, hip4, spot, "
+            "lighter, rh-lighter."
+        ),
+        "param": "exchange",
+        "valid_values": list(VENUES),
+        "request_id": "req-sym-400",
+    }
+    client, api = mock_client(lambda p, q: httpx.Response(400, json=body))
+
+    for call in (
+        lambda: client.symbols.list(exchange="binance"),
+        lambda: asyncio.run(client.symbols.alist(exchange=["hip3", "binance"])),
+    ):
+        with pytest.raises(OxArchiveError) as caught:
+            call()
+        error = caught.value
+        assert (error.status, error.code, error.error_code) == (400, 400, "invalid_parameter")
+        assert (error.param, error.request_id) == ("exchange", "req-sym-400")
+        assert error.valid_values == [
+            "hyperliquid", "hip3", "hip4", "spot", "lighter", "rh-lighter"
+        ]
+        assert error.message.startswith("Invalid exchange 'binance'.")
+
+    assert [q for _, q in api.calls] == [{"exchange": "binance"}, {"exchange": "hip3,binance"}]
+
+
 # ---- time outliers -------------------------------------------------------------
 
 CVD_V = {

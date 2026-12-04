@@ -5,6 +5,21 @@ All notable changes to the `oxarchive` Python SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.18.0] - Unreleased
+
+Filter the symbol list by venue.
+
+### Added
+- `client.symbols.list(exchange=...)` and `alist(exchange=...)` return only
+  the named venue families: `hyperliquid` (Hyperliquid core perps), `hip3`,
+  `hip4`, `spot`, `lighter` or `rh-lighter`. Pass one name or a list of
+  names; several are sent as one comma-separated `exchange` query parameter,
+  and the API matches them case-insensitively. Without `exchange` the request
+  and the response are unchanged and list every venue.
+- An unknown venue name raises `OxArchiveError` with `error_code`
+  `invalid_parameter`, `param` `exchange` and the accepted names in
+  `valid_values`.
+
 ## [1.16.0] - Unreleased
 
 The momentum factor on Hyperliquid core perps, included with the Build, Pro,
