@@ -1622,19 +1622,25 @@ page = await client.hyperliquid.wallets.aclassify(sort="realized_pnl_usd")
 Every public market across the venue families (`hyperliquid`, `hip3`, `hip4`, `spot`, `lighter`, `rh-lighter`), with the data types served for each and coverage dates overall and per data type. Use it to discover symbols before choosing a venue-specific route. The route needs no API key.
 
 ```python
-symbols = client.symbols.list()
-hip3 = [s.symbol for s in symbols if s.exchange == "hip3"]
-btc = next(s for s in symbols if s.exchange == "hyperliquid" and s.symbol == "BTC")
+# Only Hyperliquid core perps
+perps = client.symbols.list(exchange="hyperliquid")
+btc = next(s for s in perps if s.symbol == "BTC")
 print(btc.data_types, btc.coverage_from, btc.coverage_by_type.get("trades"))
 
+# Several venues in one request
+hip3_and_spot = client.symbols.list(exchange=["hip3", "spot"])
+
 # HIP-4 entries also carry the slug, the outcome pair and a display title
-outcomes = [s for s in symbols if s.exchange == "hip4" and not s.is_settled]
+outcomes = [s for s in client.symbols.list(exchange="hip4") if not s.is_settled]
+
+# Every venue
+symbols = client.symbols.list()
 
 # Async version
-symbols = await client.symbols.alist()
+perps = await client.symbols.alist(exchange="hyperliquid")
 ```
 
-The whole universe is returned in one response, so fetch it once and filter locally.
+`exchange` takes one venue name or a list of them, matched case-insensitively and sent as one comma-separated `exchange` query parameter. Without it the response holds every venue, HIP-4 outcome sides included, which makes it large; pass `exchange` to fetch only the venues you need. An unknown name raises `OxArchiveError` with `error_code` `invalid_parameter`, `param` `exchange` and the accepted names in `valid_values`.
 
 ### Data Quality Monitoring
 

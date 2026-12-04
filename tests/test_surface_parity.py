@@ -488,6 +488,57 @@ def test_symbols_list_reads_the_unwrapped_response() -> None:
     assert outcome.coverage_to == _utc("2026-05-03T06:00:05Z")
 
 
+def test_symbols_list_sends_no_query_without_an_exchange() -> None:
+    client, api = mock_client(lambda path, q: SYMBOLS)
+
+    client.symbols.list()
+    asyncio.run(client.symbols.alist())
+    client.symbols.list(exchange=None)
+    client.symbols.list(exchange=[])
+    client.symbols.list(exchange="")
+    client.symbols.list(exchange=[" ", ""])
+
+    assert api.calls == [("/v1/symbols", {})] * 6
+    assert [r.url.query for r in api.requests] == [b""] * 6
+    assert all(str(r.url) == "https://api.example.test/v1/symbols" for r in api.requests)
+
+
+def test_symbols_list_filters_by_one_exchange() -> None:
+    hyperliquid_only = {"symbols": SYMBOLS["symbols"][:1]}
+    client, api = mock_client(lambda path, q: hyperliquid_only)
+
+    perps = client.symbols.list(exchange="hyperliquid")
+    aperps = asyncio.run(client.symbols.alist(exchange="hyperliquid"))
+
+    assert api.calls == [("/v1/symbols", {"exchange": "hyperliquid"})] * 2
+    assert perps == aperps
+    assert [(s.symbol, s.exchange) for s in perps] == [("BTC", "hyperliquid")]
+
+
+def test_symbols_list_sends_several_exchanges_as_one_comma_joined_parameter() -> None:
+    client, api = mock_client(lambda path, q: SYMBOLS)
+
+    client.symbols.list(exchange=["hyperliquid", "hip4"])
+    client.symbols.list(exchange=("hyperliquid", "hip4"))
+    client.symbols.list(exchange=iter(["hyperliquid", " hip4 ", ""]))
+    asyncio.run(client.symbols.alist(exchange=["hyperliquid", "hip4"]))
+    client.symbols.list(exchange=["RH-Lighter"])
+
+    assert api.calls == [("/v1/symbols", {"exchange": "hyperliquid,hip4"})] * 4 + [
+        ("/v1/symbols", {"exchange": "RH-Lighter"})
+    ]
+    assert all(len(r.url.params.get_list("exchange")) == 1 for r in api.requests)
+
+
+def test_symbols_list_refuses_an_exchange_that_is_not_a_name() -> None:
+    client, api = mock_client(lambda path, q: SYMBOLS)
+
+    with pytest.raises(TypeError, match="exchange"):
+        client.symbols.list(exchange=["hip3", 3])  # type: ignore[list-item]
+
+    assert api.requests == []
+
+
 # ---------------------------------------------------------------------------
 # Order flow forwards the cursor on every venue, sync and async
 # ---------------------------------------------------------------------------
