@@ -18,13 +18,18 @@ you. A cursor is bound to the request that produced it: changing any other
 argument, or a snapshot that has since been replaced, is refused (HTTP 400 or
 409). Restart without a cursor in that case.
 
-Position rows are billed like trades, 1,000 rows per credit. The account
-summary routes and the Lighter L1 resolver are billed at the per-request
-minimum.
+Hyperliquid core and HIP-3 also serve wallet funding payments
+(``funding_payments``): at most 31 days per request, with the amount in the
+market's collateral.
+
+Position and funding rows are billed like trades, 1,000 rows per credit. The
+account summary routes and the Lighter L1 resolver are billed at the
+per-request minimum.
 """
 
 from __future__ import annotations
 
+import itertools
 from typing import (
     Any,
     AsyncIterator,
@@ -42,6 +47,7 @@ from ..http import HttpClient
 from ..types import (
     AccountSummary,
     CursorResponse,
+    FundingPayment,
     LighterL1Account,
     LighterL1Accounts,
     MarketPosition,
@@ -60,6 +66,8 @@ PositionSide = Literal["long", "short"]
 """Side filter for the market routes."""
 
 HOUR_MS = 3_600_000
+FUNDING_WINDOW_MS = 31 * 24 * HOUR_MS
+"""Longest span one funding payments request serves (31 days)."""
 
 Params = dict[str, Any]
 
@@ -73,6 +81,26 @@ def _hour_ms(hour: Timestamp) -> int:
     if ms is None or ms < 0 or ms % HOUR_MS != 0:
         raise ValueError("hour must be an exact UTC hour (for example 2026-09-25T12:00:00Z)")
     return ms
+
+
+def _funding_windows(start: Timestamp, end: Timestamp) -> list[tuple[int, int]]:
+    """Split ``[start, end)`` into consecutive windows of at most 31 days.
+
+    Raises ``ValueError`` when either bound is missing or ``start`` is not
+    before ``end``, as the API would for a single request.
+    """
+    start_ms = _to_ms(start, "start")
+    end_ms = _to_ms(end, "end")
+    if start_ms is None or end_ms is None:
+        raise ValueError("start and end are required")
+    if start_ms >= end_ms:
+        raise ValueError("start must be before end")
+    windows: list[tuple[int, int]] = []
+    while start_ms < end_ms:
+        stop = min(start_ms + FUNDING_WINDOW_MS, end_ms)
+        windows.append((start_ms, stop))
+        start_ms = stop
+    return windows
 
 
 def _page(payload: dict[str, Any], parse: Callable[[Any], D]) -> CursorResponse[D]:
@@ -89,6 +117,7 @@ def _list_of(model: Any) -> Callable[[Any], list[Any]]:
 
 _positions = _list_of(Position)
 _changes = _list_of(PositionChange)
+_funding_payments = _list_of(FundingPayment)
 _market_rows = _list_of(MarketPosition)
 _summaries = _list_of(MarketPositionsSummary)
 _accounts = _list_of(AccountSummary)
@@ -239,7 +268,8 @@ class HyperliquidPositionsResource(_PositionsBase):
 
     Coverage: the change log starts 2025-05-25 on core and 2025-10-13 on HIP-3,
     hourly history starts 2026-06-07, and the live snapshot refreshes every
-    5 minutes.
+    5 minutes. Wallet funding payments start 2025-09-27 10:00 UTC on core and
+    2025-10-13 13:00 UTC on HIP-3.
 
     Example:
         >>> now = client.hyperliquid.positions.get("0xabc...")
@@ -318,6 +348,38 @@ class HyperliquidPositionsResource(_PositionsBase):
                 "limit": limit,
             },
             parse,
+        )
+
+    def _funding_ep(
+        self,
+        address: str,
+        start: Optional[Timestamp],
+        end: Optional[Timestamp],
+        symbol: Optional[str],
+        dex: Optional[str],
+        cursor: Optional[str],
+        limit: Optional[int],
+    ) -> _Endpoint:
+        # A funding cursor is bound to the resolved window, and an omitted
+        # ``end`` resolves to a new "now" on every request, so the API would
+        # refuse the cursor. Say so before sending.
+        if cursor is not None and end is None:
+            raise ValueError(
+                "end is required with a cursor: a funding payments cursor is bound to its "
+                "window, so send the same start and end on every page "
+                "(or use iterate_funding_payments)"
+            )
+        return _Endpoint(
+            self._wallet_path(address, "funding"),
+            {
+                "start": _to_ms(start, "start"),
+                "end": _to_ms(end, "end"),
+                "symbol": self._symbol_param(symbol),
+                "dex": self._dex(dex),
+                "cursor": cursor,
+                "limit": limit,
+            },
+            _funding_payments,
         )
 
     # ---- wallet: current or as-of ----------------------------------------
@@ -549,6 +611,114 @@ class HyperliquidPositionsResource(_PositionsBase):
             ),
             _change_rows,
         )
+
+    # ---- wallet: funding payments ----------------------------------------
+
+    def funding_payments(
+        self,
+        address: str,
+        *,
+        start: Optional[Timestamp] = None,
+        end: Optional[Timestamp] = None,
+        symbol: Optional[str] = None,
+        dex: Optional[str] = None,
+        cursor: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> CursorResponse[list[FundingPayment]]:
+        """Funding a wallet paid or received in ``[start, end)``.
+
+        One row per position per hourly settlement, ordered by ``timestamp``
+        then ``symbol``. ``funding_amount`` is in the market's collateral:
+        positive when received, negative when paid. ``start`` defaults to 24
+        hours before ``end`` and ``end`` to now. The window is at most 31
+        days; a longer one is refused with HTTP 400 (``invalid_parameter``),
+        so use :meth:`iterate_funding_payments` for longer histories.
+        Coverage starts 2025-09-27 10:00 UTC on core and 2025-10-13 13:00 UTC
+        on HIP-3; a window that ends before then returns no rows, with
+        ``meta.coverage_from`` and ``meta.notice``. Billed at 1 credit per
+        1,000 rows, with a minimum of 1 credit per request.
+
+        Args:
+            address: 0x wallet address.
+            start: Inclusive start.
+            end: Exclusive end.
+            symbol: Only this market (``dex:COIN`` on HIP-3, case-sensitive).
+            dex: HIP-3 only: only this dex.
+            cursor: ``next_cursor`` of the previous page. It is bound to the
+                window, so send it with the same explicit ``start`` and
+                ``end``; a cursor without ``end`` raises ``ValueError``.
+            limit: Rows per page (default 500, max 5,000).
+        """
+        return self._fetch(self._funding_ep(address, start, end, symbol, dex, cursor, limit))
+
+    async def afunding_payments(
+        self,
+        address: str,
+        *,
+        start: Optional[Timestamp] = None,
+        end: Optional[Timestamp] = None,
+        symbol: Optional[str] = None,
+        dex: Optional[str] = None,
+        cursor: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> CursorResponse[list[FundingPayment]]:
+        """Async version of :meth:`funding_payments`."""
+        return await self._afetch(self._funding_ep(address, start, end, symbol, dex, cursor, limit))
+
+    def _funding_window_eps(
+        self,
+        address: str,
+        start: Timestamp,
+        end: Timestamp,
+        symbol: Optional[str],
+        dex: Optional[str],
+        limit: Optional[int],
+    ) -> list[_Endpoint]:
+        """One request per window of at most 31 days, checked before any is sent."""
+        return [
+            self._funding_ep(address, window_start, window_end, symbol, dex, None, limit)
+            for window_start, window_end in _funding_windows(start, end)
+        ]
+
+    def iterate_funding_payments(
+        self,
+        address: str,
+        *,
+        start: Timestamp,
+        end: Timestamp,
+        symbol: Optional[str] = None,
+        dex: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> Iterator[FundingPayment]:
+        """Yield every funding payment in ``[start, end)``, of any length.
+
+        Splits the range into consecutive windows of at most 31 days and
+        follows cursors inside each, with the other arguments unchanged.
+        ``start`` and ``end`` are required and ``start`` must be before
+        ``end``; both are checked before the first request.
+        """
+        eps = self._funding_window_eps(address, start, end, symbol, dex, limit)
+        return itertools.chain.from_iterable(self._iterate(ep, _funding_rows) for ep in eps)
+
+    def aiterate_funding_payments(
+        self,
+        address: str,
+        *,
+        start: Timestamp,
+        end: Timestamp,
+        symbol: Optional[str] = None,
+        dex: Optional[str] = None,
+        limit: Optional[int] = None,
+    ) -> AsyncIterator[FundingPayment]:
+        """Async version of :meth:`iterate_funding_payments`."""
+        eps = self._funding_window_eps(address, start, end, symbol, dex, limit)
+
+        async def rows() -> AsyncIterator[FundingPayment]:
+            for ep in eps:
+                async for row in self._aiterate(ep, _funding_rows):
+                    yield row
+
+        return rows()
 
     # ---- wallet: account summary -----------------------------------------
 
@@ -1493,6 +1663,10 @@ def _positions_rows(data: list[Position]) -> list[Position]:
 
 
 def _change_rows(data: list[PositionChange]) -> list[PositionChange]:
+    return data
+
+
+def _funding_rows(data: list[FundingPayment]) -> list[FundingPayment]:
     return data
 
 
