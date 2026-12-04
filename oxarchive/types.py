@@ -2543,6 +2543,39 @@ class MarketPosition(BaseModel):
     quality: str
 
 
+class FundingPayment(BaseModel):
+    """One hourly funding settlement of one position of a wallet.
+
+    ``position_size`` is signed (negative is short), ``funding_rate`` is the
+    hourly rate that settled and ``funding_amount`` is the wallet's cash flow
+    in the market's collateral (not every HIP-3 market settles in USDC),
+    positive when received and negative when paid. All three are decimal
+    strings and ``None`` when unknown. ``direction`` is ``"received"`` or
+    ``"paid"``, following the sign of ``funding_amount``, or ``"none"`` when
+    the payment rounds to zero. HIP-3 rows carry ``dex``, and their
+    ``symbol`` and ``coin`` are ``dex:COIN`` (for example ``xyz:GOLD``).
+    """
+
+    timestamp: datetime
+    """Settlement time (UTC)."""
+    symbol: str
+    """Market symbol (HIP-3: ``dex:COIN``)."""
+    coin: str
+    """Alias of ``symbol``."""
+    dex: Optional[str] = None
+    """HIP-3 only: the dex of the market."""
+    position_size: Optional[str] = None
+    """Signed position size at settlement, in base units."""
+    funding_rate: Optional[str] = None
+    """Hourly funding rate that settled, as a fraction."""
+    funding_amount: Optional[str] = None
+    """Funding cash flow in the market's collateral, 6 decimals: positive when
+    received, negative when paid."""
+    direction: Literal["received", "paid", "none"]
+    block_number: Optional[int] = None
+    """Hyperliquid block of the settlement; ``None`` when unknown."""
+
+
 class PositionChange(BaseModel):
     """One change-log leg: a fill or event that changed an account's position.
 
@@ -2863,7 +2896,8 @@ class ResponseMeta(BaseModel):
     """Snapshot the response was read from (market routes echo ``hour`` here)."""
 
     source: Optional[str] = None
-    """How the rows were produced: ``"snapshot"``, ``"reconstructed"`` or ``"changes"``."""
+    """How the rows were produced: ``"snapshot"``, ``"reconstructed"``, ``"changes"``
+    or ``"funding"``."""
 
     quality: Optional[str] = None
     """Completeness of the snapshot the response was read from, for example

@@ -206,6 +206,7 @@ from .types import (
     PositionLeverage,
     PositionCumFunding,
     PositionChange,
+    FundingPayment,
     MarketPosition,
     MarketPositionsSummary,
     AccountSummary,
@@ -276,7 +277,7 @@ except ImportError:
     WS_CHANNELS = None  # type: ignore
     decode_lighter_payload = None  # type: ignore
 
-__version__ = "1.16.0"
+__version__ = "1.17.0"
 
 __all__ = [
     # Client
@@ -437,6 +438,7 @@ __all__ = [
     "PositionLeverage",
     "PositionCumFunding",
     "PositionChange",
+    "FundingPayment",
     "MarketPosition",
     "MarketPositionsSummary",
     "AccountSummary",

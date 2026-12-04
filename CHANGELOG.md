@@ -5,6 +5,36 @@ All notable changes to the `oxarchive` Python SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.17.0] - Unreleased
+
+Wallet funding payments on Hyperliquid core and HIP-3.
+
+### Added
+- `client.hyperliquid.positions.funding_payments(address, ...)` and
+  `client.hyperliquid.hip3.positions.funding_payments(address, ..., dex=...)`,
+  with `start`, `end`, `symbol`, `cursor` and `limit`, and the async twin
+  `afunding_payments`. One `FundingPayment` per position per hourly
+  settlement, ordered by timestamp then symbol, with `position_size`,
+  `funding_rate`, `funding_amount`, `direction` (`received`, `paid` or
+  `none`) and `block_number` when known. `funding_amount` is in the market's
+  collateral, which is not USDC on every HIP-3 market: positive when
+  received, negative when paid. HIP-3 rows carry `dex` and a `dex:COIN`
+  symbol.
+- `iterate_funding_payments(address, start=..., end=...)` and
+  `aiterate_funding_payments` read a range of any length: they split
+  `[start, end)` into windows of at most 31 days and follow every page of
+  each with the same filters.
+
+`start` defaults to 24 hours before `end` and `end` to now. One request
+covers at most 31 days; a longer window is refused with HTTP 400
+(`invalid_parameter`). A funding cursor is bound to its window, so a
+`cursor` without an explicit `end` raises `ValueError` before sending, and
+the iterators raise `ValueError` when `start` is not before `end`. Funding
+payments start 2025-09-27 10:00 UTC on Hyperliquid core and 2025-10-13 13:00
+UTC on HIP-3; a window that ends before then is empty, with
+`meta.coverage_from` and `meta.notice`. Billed at 1,000 rows per credit, with
+a minimum of 1 credit per request.
+
 ## [1.16.0] - Unreleased
 
 The momentum factor on Hyperliquid core perps, included with the Build, Pro,
