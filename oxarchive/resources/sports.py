@@ -228,17 +228,12 @@ class SportsEventsResource:
         cursor: Optional[str],
         limit: Optional[int],
     ) -> Params:
-        start_ms = to_unix_ms(start, "start")
-        if cursor is not None and start_ms is None:
-            raise ValueError(
-                "a sports events cursor is bound to the window it was issued for: pass the "
-                "same explicit start (and end) on every page, or use iterate()"
-            )
+        # A cursor carries its window, so a continuation can leave out start and end.
         return {
             "league": league,
             "status": _choice("status", status, SPORTS_EVENT_STATUSES),
             "venue": _venue(venue),
-            "start": start_ms,
+            "start": to_unix_ms(start, "start"),
             "end": to_unix_ms(end, "end"),
             "cursor": cursor,
             "limit": _limit(limit, SPORTS_EVENTS_MAX_LIMIT),
@@ -264,11 +259,10 @@ class SportsEventsResource:
         """Get one page of events by scheduled start.
 
         While ``has_more`` is ``True``, pass ``next_cursor`` back as
-        ``cursor`` with the other arguments unchanged. The cursor is bound to
-        the window, so page with an explicit ``start``: without one, each
-        request re-derives the default window from the current time, and a
-        cursor without ``start`` raises ``ValueError`` before sending.
-        :meth:`iterate` fixes the window for you.
+        ``cursor`` with the same filters. ``start`` and ``end`` can be left
+        out on those pages, because the cursor carries the window; a
+        different window sent with a cursor is refused with
+        ``invalid_cursor``. :meth:`iterate` follows every page for you.
 
         Args:
             league: A league id from ``client.sports.leagues.list()``, for
@@ -280,7 +274,8 @@ class SportsEventsResource:
             start: Earliest scheduled start (default: 24 hours ago). A time
                 without a time zone is UTC.
             end: Latest scheduled start (default: 8 days after ``start``).
-            cursor: The previous page's ``next_cursor``, passed back unchanged.
+            cursor: The previous page's ``next_cursor``, passed back unchanged
+                with the same filters. It carries the window.
             limit: Events per page, 1 to 1000 (default 100).
         """
         params = self._params(league, status, venue, start, end, cursor, limit)
@@ -425,18 +420,13 @@ class SportsOddsResource:
         cursor: Optional[str],
         limit: Optional[int],
     ) -> Params:
-        end_ms = to_unix_ms(end, "end")
-        if cursor is not None and end_ms is None:
-            raise ValueError(
-                "a sports odds history cursor is bound to the window it was issued for: pass "
-                "the same explicit end (and start) on every page, or use iterate_history()"
-            )
+        # A cursor carries its window, so a continuation can leave out start and end.
         return {
             "market": _choice("market", market, SPORTS_MARKETS),
             "venues": _venues(venues),
             "outcomes": _choice("outcomes", outcomes, SPORTS_OUTCOMES),
             "start": to_unix_ms(start, "start"),
-            "end": end_ms,
+            "end": to_unix_ms(end, "end"),
             "cursor": cursor,
             "limit": _limit(limit, SPORTS_HISTORY_MAX_LIMIT),
         }
@@ -558,10 +548,10 @@ class SportsOddsResource:
         Each row is the outcome's full state after the change. Coverage gaps
         that overlap the window are named in ``meta.notice``. While
         ``has_more`` is ``True``, pass ``next_cursor`` back as ``cursor`` with
-        the other arguments unchanged. The cursor is bound to the window, so
-        page with an explicit ``end``: without one, each request ends at its
-        own current time, and a cursor without ``end`` raises ``ValueError``
-        before sending. :meth:`iterate_history` fixes the window for you.
+        the same filters. ``start`` and ``end`` can be left out on those
+        pages, because the cursor carries the window; a different window sent
+        with a cursor is refused with ``invalid_cursor``.
+        :meth:`iterate_history` follows every page for you.
 
         Args:
             event_id: The event's id, from ``client.sports.events.list()``.
@@ -572,7 +562,8 @@ class SportsOddsResource:
             start: Window start (default: 24 hours before ``end``). A time
                 without a time zone is UTC.
             end: Window end (default: now).
-            cursor: The previous page's ``next_cursor``, passed back unchanged.
+            cursor: The previous page's ``next_cursor``, passed back unchanged
+                with the same filters. It carries the window.
             limit: Rows per page, 1 to 5000 (default 1000).
         """
         params = self._history_params(market, venues, outcomes, start, end, cursor, limit)

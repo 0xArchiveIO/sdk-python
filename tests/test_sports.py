@@ -442,12 +442,12 @@ def test_events_list_defaults_send_no_query() -> None:
     assert page.has_more is False and page.next_cursor is None and page.data == []
 
 
-def test_events_cursor_needs_an_explicit_start() -> None:
-    client, api = mock_client(_refuse)
+def test_events_cursor_alone_is_sent_unchanged_without_a_window() -> None:
+    client, api = mock_client(lambda path, q: _page([]))
 
-    with pytest.raises(ValueError, match="bound to the window"):
-        client.sports.events.list(league="nfl", cursor="se1.abc")
-    assert api.requests == []
+    client.sports.events.list(league="nfl", cursor="se1.abc")
+
+    assert api.calls == [("/v1/sports/events", {"league": "nfl", "cursor": "se1.abc"})]
 
 
 def test_events_cursor_is_passed_back_unchanged_with_the_window() -> None:
@@ -727,12 +727,17 @@ def test_odds_history_sends_the_window_and_parses_rows() -> None:
     assert first.observed_at == utc("2026-12-07T12:00:00Z")
 
 
-def test_odds_history_cursor_needs_an_explicit_end() -> None:
-    client, api = mock_client(_refuse)
+def test_odds_history_cursor_alone_is_sent_unchanged_without_a_window() -> None:
+    client, api = mock_client(lambda path, q: _page([]))
 
-    with pytest.raises(ValueError, match="bound to the window"):
-        client.sports.odds.history(EVENT_ID, start="2026-12-07", cursor="sh1.xyz")
-    assert api.requests == []
+    client.sports.odds.history(EVENT_ID, cursor="sh1.xyz")
+    client.sports.odds.history(EVENT_ID, market="spread", venues=["kalshi"], cursor="sh1.xyz")
+
+    path = f"/v1/sports/odds/{EVENT_ID}/history"
+    assert api.calls == [
+        (path, {"cursor": "sh1.xyz"}),
+        (path, {"market": "spread", "venues": "kalshi", "cursor": "sh1.xyz"}),
+    ]
 
 
 def test_odds_history_iterate_fixes_end_and_follows_every_cursor() -> None:
