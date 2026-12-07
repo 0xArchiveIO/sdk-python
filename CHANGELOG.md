@@ -20,6 +20,12 @@ Filter the symbol list by venue.
   `invalid_parameter`, `param` `exchange` and the accepted names in
   `valid_values`.
 
+### Fixed
+- Live WebSocket trades, liquidations and order book levels that arrive without
+  a price or size are now dropped and logged, instead of decoding as `"0"`. A
+  reported zero still decodes as `"0"`, so the two can no longer be confused,
+  and a book level with no price no longer produces a false mid or spread.
+
 ## [1.17.0] - Unreleased
 
 Wallet funding payments on Hyperliquid core and HIP-3.
