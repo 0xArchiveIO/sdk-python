@@ -2864,6 +2864,11 @@ class ResponseMeta(BaseModel):
     ``"hip3"``, ``"hip4"``, ``"spot"``, ``"lighter"`` or ``"rh-lighter"``
     (see :data:`Venue`)."""
 
+    event_id: Optional[str] = None
+    """On the per-event sports routes (``client.sports.events.get()`` and
+    ``client.sports.odds``), the canonical sports event the response
+    describes."""
+
     finalized_through: Optional[datetime] = None
     """Every event before this instant is final and will not be re-derived.
     On Lighter trades, the canonical boundary; on account positions, how far the
@@ -5081,3 +5086,487 @@ class WebhookEstimate(BaseModel):
 
     basis: WebhookEstimateBasis
     """How the estimate was produced."""
+
+
+# =============================================================================
+# Sports Odds Types
+# =============================================================================
+
+SportsMarketFilter = Literal["moneyline", "spread", "total"]
+"""Markets the sports odds routes can filter to: ``"moneyline"`` (the game
+winner, 2-way and 3-way), ``"spread"`` or ``"total"``."""
+
+SportsLines = Literal["main", "all"]
+"""Which lines ``client.sports.odds.current()`` returns: ``"main"`` (each
+market's main line only, the default) or ``"all"`` (every line, each marked
+``main`` or not)."""
+
+SportsOutcomes = Literal["canonical", "all"]
+"""Which outcomes the sports odds routes return: ``"canonical"`` (only the
+outcomes on a canonical line, the default) or ``"all"`` (also the outcomes
+that are not: the NO side of a moneyline, of a 3-way market, or at a line
+that can push)."""
+
+SportsEventStatus = Literal["scheduled", "live", "final", "postponed", "cancelled"]
+"""The status of a canonical sports event."""
+
+
+class SportsLeague(BaseModel):
+    """A league at least one served venue lists, from ``client.sports.leagues.list()``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    league: str
+    """The league id, for example ``"nfl"``. Pass it as ``league`` to
+    ``client.sports.events.list()``."""
+
+    name: str
+    """The league's name."""
+
+    sport: str
+    """The sport, for example ``"american_football"``, ``"basketball"`` or
+    ``"soccer"``."""
+
+    way: int
+    """``2`` when a game has two possible winners, ``3`` when a draw is a
+    third outcome."""
+
+    venues: list[str] = Field(default_factory=list)
+    """The served venues that list the league (slugs from
+    ``client.sports.venues.list()``)."""
+
+
+class SportsFeeSchedule(BaseModel):
+    """The fee schedule a venue's ``fee_adjusted`` prices are computed from."""
+
+    model_config = ConfigDict(extra="allow")
+
+    schedule: str
+    """The schedule's id, returned with every fee-adjusted price."""
+
+    effective_from: date
+    """The first day (UTC) the schedule applies."""
+
+    source: str
+    """Where the schedule's figures come from."""
+
+
+class SportsVenue(BaseModel):
+    """A served sports venue, from ``client.sports.venues.list()``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    venue: str
+    """The venue's slug, for example ``"polymarket"``. Pass it in ``venue`` or
+    ``venues`` on the other sports methods."""
+
+    name: str
+    """The venue's name."""
+
+    kind: str
+    """``"prediction_market"``, ``"exchange"`` or ``"book"``."""
+
+    price_format: str
+    """How the venue quotes prices: ``"probability"``, ``"decimal"`` or
+    ``"american"``."""
+
+    clock: str
+    """Which time the venue's prices carry: ``"block"`` (the chain's block
+    time), ``"venue"`` (the venue's own time) or ``"observed"`` (only the time
+    the price was received; ``time`` is ``None``)."""
+
+    has_bid: bool
+    """Whether the venue quotes a bid (``bid_prob``) as well as the takeable price."""
+
+    fee_schedule: Optional[SportsFeeSchedule] = None
+    """The fee schedule in force now; ``None`` when the venue has none."""
+
+    available_from: Optional[datetime] = None
+    """The first instant the venue is served (UTC); ``None`` until measured."""
+
+    available_from_ms: Optional[int] = None
+    """``available_from`` in Unix milliseconds."""
+
+
+class SportsGap(BaseModel):
+    """An interval when a venue's prices were not collected, or were collected
+    with a known loss."""
+
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    from_: datetime = Field(alias="from")
+    """Gap start (UTC). The API names this field ``from``."""
+
+    from_ms: int
+    """``from_`` in Unix milliseconds."""
+
+    to: Optional[datetime] = None
+    """Gap end (UTC); ``None`` while the gap is still open."""
+
+    to_ms: Optional[int] = None
+    """``to`` in Unix milliseconds."""
+
+    reason: str
+    """``"not_collected"`` (no prices are shown for that time) or
+    ``"incomplete"`` (prices were collected, but some changes were lost)."""
+
+
+class SportsVenueCoverage(BaseModel):
+    """One venue's first served instant and its coverage gaps in a window,
+    from ``client.sports.coverage.get()``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    venue: str
+    """The venue's slug."""
+
+    name: str
+    """The venue's name."""
+
+    available_from: Optional[datetime] = None
+    """The first instant the venue is served (UTC); ``None`` until measured."""
+
+    available_from_ms: Optional[int] = None
+    """``available_from`` in Unix milliseconds."""
+
+    gaps: list[SportsGap] = Field(default_factory=list)
+    """The gaps that overlap the window, oldest first. Gaps shorter than 5
+    minutes are not listed."""
+
+
+class SportsTeam(BaseModel):
+    """A team of a canonical sports event."""
+
+    model_config = ConfigDict(extra="allow")
+
+    team_id: str
+    """The team's id, prefixed with its league (for example ``"nfl:kc"``)."""
+
+    name: Optional[str] = None
+    """The team's full name."""
+
+    short: Optional[str] = None
+    """A short name, when there is one."""
+
+    abbr: Optional[str] = None
+    """The usual abbreviation, when there is one."""
+
+
+class SportsVenueRef(BaseModel):
+    """A venue's listing matched to a canonical event."""
+
+    model_config = ConfigDict(extra="allow")
+
+    venue: str
+    """The venue's slug."""
+
+    venue_event_id: str
+    """The venue's own id for the event."""
+
+    method: str
+    """How the listing was matched to the event: ``"external_id"``,
+    ``"exact_alias"``, ``"structured"``, ``"fuzzy"`` or ``"manual"``."""
+
+    confidence: float
+    """The match's confidence, from 0 to 1."""
+
+
+class SportsVenueEvent(SportsVenueRef):
+    """A venue's listing of an event, with what the venue says about it."""
+
+    venue_name: str
+    """The venue's name."""
+
+    title: Optional[str] = None
+    """The venue's title for the event."""
+
+    participant_a: Optional[str] = None
+    """The first participant, as the venue writes it."""
+
+    participant_b: Optional[str] = None
+    """The second participant, as the venue writes it."""
+
+    participant_a_is_home: bool
+    """Whether ``participant_a`` is the canonical event's home team."""
+
+    scheduled_start: Optional[datetime] = None
+    """The venue's own scheduled start (UTC)."""
+
+    scheduled_start_ms: Optional[int] = None
+    """``scheduled_start`` in Unix milliseconds."""
+
+    start_precision: Optional[str] = None
+    """How precise the venue's start is: ``"exact"``, ``"approx"``,
+    ``"date"`` or ``"unknown"``."""
+
+    status: Optional[str] = None
+    """The venue's own status for the event: ``"scheduled"``, ``"live"``,
+    ``"final"``, ``"postponed"``, ``"cancelled"`` or ``"unknown"``."""
+
+
+class SportsFeeAdjusted(BaseModel):
+    """A price with the venue's fees applied, from the schedule in force at
+    the price's time."""
+
+    model_config = ConfigDict(extra="allow")
+
+    prob: float
+    """The fee-inclusive cost of 1 unit of payout. It can exceed 1 when a flat
+    fee is larger than the price leaves room for."""
+
+    decimal: float
+    """``1 / prob``."""
+
+    basis: str
+    """``"published"`` when the fee figure is the venue's own, ``"assumed"``
+    when the venue publishes none and the figure is 0xArchive's."""
+
+    schedule: str
+    """The id of the fee schedule applied (see ``SportsVenue.fee_schedule``)."""
+
+
+class SportsOutcome(BaseModel):
+    """One outcome's price on one venue.
+
+    ``prob`` is the takeable price as an implied probability: the cost of 1
+    unit of payout, from 0 to 1. ``price_native`` is the same price as the
+    venue quotes it, in ``price_format``. ``time`` is the venue's (or the
+    chain's) time of the price and is ``None`` when the venue sends none;
+    ``observed_at`` is when it was received. HIP-4 prices also carry their
+    block (``bn``, ``block_time``).
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    side: str
+    """``"home"``, ``"away"``, ``"draw"``, ``"over"`` or ``"under"``."""
+
+    line: Optional[float] = None
+    """The side's own line: its handicap on a spread, the total on a total;
+    ``None`` on a moneyline."""
+
+    negated: bool
+    """``True`` for the NO side of a binary proposition."""
+
+    market_id: str
+    """The venue's market id."""
+
+    outcome_id: str
+    """The venue's outcome id within the market."""
+
+    market_type: Optional[str] = None
+    """Set on ``other_outcomes`` entries: ``"moneyline"``,
+    ``"moneyline_3way"``, ``"spread"`` or ``"total"``. Outcomes inside a
+    :class:`SportsMarket` take the market's ``market_type``."""
+
+    status: str
+    """``"open"``, ``"suspended"``, ``"closed"``, ``"settled"`` or ``"removed"``."""
+
+    phase: str
+    """``"pre"`` (before the game), ``"live"`` (in play) or ``"unknown"``."""
+
+    prob: Optional[float] = None
+    """The takeable price as an implied probability (0 to 1)."""
+
+    decimal: Optional[float] = None
+    """``prob`` as decimal odds (``1 / prob``)."""
+
+    american: Optional[int] = None
+    """``prob`` as American odds."""
+
+    bid_prob: Optional[float] = None
+    """The exchange bid as an implied probability, where the venue quotes one."""
+
+    price_native: Optional[float] = None
+    """The price as the venue quotes it, in ``price_format``."""
+
+    price_format: str
+    """``"probability"``, ``"decimal"``, ``"american"`` or ``"none"``."""
+
+    fee_adjusted: Optional[SportsFeeAdjusted] = None
+    """The price with the venue's fees applied; ``None`` where no fee
+    schedule covers it."""
+
+    time: Optional[datetime] = None
+    """The venue's (or the chain's) time of the price (UTC); ``None`` when the
+    venue sends none."""
+
+    time_ms: Optional[int] = None
+    """``time`` in Unix milliseconds."""
+
+    observed_at: Optional[datetime] = None
+    """When the price was received (UTC); ``None`` for prices read from the chain."""
+
+    observed_at_ms: Optional[int] = None
+    """``observed_at`` in Unix milliseconds."""
+
+    bn: Optional[int] = None
+    """HIP-4 only: the block the price is from."""
+
+    block_time: Optional[datetime] = None
+    """HIP-4 only: that block's time (UTC)."""
+
+    block_time_ms: Optional[int] = None
+    """``block_time`` in Unix milliseconds."""
+
+
+class SportsMarket(BaseModel):
+    """One line of one market on one venue."""
+
+    model_config = ConfigDict(extra="allow")
+
+    market_type: str
+    """``"moneyline"``, ``"moneyline_3way"``, ``"spread"`` or ``"total"``."""
+
+    line: Optional[float] = None
+    """The line both sides share: the home team's handicap on a spread, the
+    total on a total; ``None`` on a moneyline."""
+
+    main: bool
+    """Whether this is the market's main line."""
+
+    outcomes: list[SportsOutcome] = Field(default_factory=list)
+    """The line's outcomes, home (or over) first."""
+
+
+class SportsVenueOdds(BaseModel):
+    """One venue's markets for an event at an instant."""
+
+    model_config = ConfigDict(extra="allow")
+
+    venue: str
+    """The venue's slug."""
+
+    venue_name: str
+    """The venue's name."""
+
+    venue_event_ids: list[str] = Field(default_factory=list)
+    """The venue's ids for the listings matched to the event."""
+
+    collected: bool
+    """``False`` when the venue was not collecting at the instant: no prices
+    are shown, and ``meta.notice`` says why."""
+
+    markets: list[SportsMarket] = Field(default_factory=list)
+    """The venue's markets and lines."""
+
+    other_outcomes: Optional[list[SportsOutcome]] = None
+    """With ``outcomes="all"`` only: the outcomes that are not on a canonical
+    line, each with its ``market_type``. ``None`` otherwise."""
+
+
+class SportsEventOdds(BaseModel):
+    """The current main line of every market on every venue of an event."""
+
+    model_config = ConfigDict(extra="allow")
+
+    venues: list[SportsVenueOdds] = Field(default_factory=list)
+    """One entry per venue that lists the event."""
+
+
+class _SportsEventBase(_ApiRecord):
+    """The fields every canonical sports event carries."""
+
+    model_config = ConfigDict(extra="allow")
+
+    event_id: str
+    """The canonical event's id (a UUID). Pass it to
+    ``client.sports.events.get()`` and ``client.sports.odds``."""
+
+    slug: str
+    """A readable name for the event, for example
+    ``"nfl-2026-12-07-buf-at-kc"``. Not an id: use ``event_id``."""
+
+    league: str
+    """The league id (see ``client.sports.leagues.list()``)."""
+
+    league_name: Optional[str] = None
+    """The league's name."""
+
+    sport: str
+    """The sport."""
+
+    home: SportsTeam
+    """The home team."""
+
+    away: SportsTeam
+    """The away team."""
+
+    home_known: bool
+    """``False`` while no venue has said which team is at home: the home and
+    away order is then provisional."""
+
+    neutral_site: Optional[bool] = None
+    """Whether the game is at a neutral site, when known."""
+
+    scheduled_start: datetime
+    """The scheduled start (UTC)."""
+
+    scheduled_start_ms: int
+    """``scheduled_start`` in Unix milliseconds."""
+
+    status: str
+    """``"scheduled"``, ``"live"``, ``"final"``, ``"postponed"`` or
+    ``"cancelled"`` (see :data:`SportsEventStatus`)."""
+
+
+class SportsEvent(_SportsEventBase):
+    """A canonical sports event (a game), from ``client.sports.events.list()``,
+    with the venue listings matched to it."""
+
+    venues: list[SportsVenueRef] = Field(default_factory=list)
+    """The venue listings matched to the event, with the match method and
+    confidence."""
+
+
+class SportsEventDetail(_SportsEventBase):
+    """One canonical sports event, from ``client.sports.events.get()``: its
+    venue listings with what each venue says about the event, and the current
+    main line of every market on every venue.
+
+    ``response_meta.as_of`` is the instant the prices describe, and
+    ``response_meta.notice`` says why a venue shows no prices.
+    """
+
+    venues: list[SportsVenueEvent] = Field(default_factory=list)
+    """Each venue listing matched to the event."""
+
+    odds: SportsEventOdds = Field(default_factory=SportsEventOdds)
+    """The current main line of every market on every venue."""
+
+
+class SportsOdds(_ApiRecord):
+    """An event's prices on each venue at an instant, from
+    ``client.sports.odds.current()`` (now) or ``client.sports.odds.get()``
+    (at a timestamp).
+
+    ``response_meta.as_of`` is the instant the prices describe,
+    ``response_meta.notice`` says why a venue shows no prices, and
+    ``response_meta.coverage_from`` is set when the instant is before every
+    venue's coverage.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    event_id: str
+    """The canonical event's id."""
+
+    venues: list[SportsVenueOdds] = Field(default_factory=list)
+    """One entry per venue asked for that lists the event."""
+
+
+class SportsOddsChange(SportsOutcome):
+    """One change of one outcome's price, status or line, from
+    ``client.sports.odds.history()``.
+
+    Each row is the outcome's full state after the change.
+    """
+
+    venue: str
+    """The venue's slug."""
+
+    market_type: str
+    """``"moneyline"``, ``"moneyline_3way"``, ``"spread"`` or ``"total"``."""
+
+    kind: str
+    """``"new"`` (the outcome's first row), ``"change"`` or ``"removed"``."""
