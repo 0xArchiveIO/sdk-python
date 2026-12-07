@@ -5,6 +5,14 @@ All notable changes to the `oxarchive` Python SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- Live WebSocket trades, liquidations and order book levels that arrive without
+  a price or size are now dropped and logged, instead of decoding as `"0"`. A
+  reported zero still decodes as `"0"`, so the two can no longer be confused,
+  and a book level with no price no longer produces a false mid or spread.
+
 ## [1.18.0] - Unreleased
 
 Filter the symbol list by venue.
@@ -19,12 +27,6 @@ Filter the symbol list by venue.
 - An unknown venue name raises `OxArchiveError` with `error_code`
   `invalid_parameter`, `param` `exchange` and the accepted names in
   `valid_values`.
-
-### Fixed
-- Live WebSocket trades, liquidations and order book levels that arrive without
-  a price or size are now dropped and logged, instead of decoding as `"0"`. A
-  reported zero still decodes as `"0"`, so the two can no longer be confused,
-  and a book level with no price no longer produces a false mid or spread.
 
 ## [1.17.0] - Unreleased
 
