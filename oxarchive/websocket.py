@@ -543,6 +543,20 @@ StreamCompleteHandler = Callable[[WsChannel, str, int], None]  # channel, coin, 
 GapHandler = Callable[[WsChannel, str, int, int, int], None]  # channel, coin, gap_start, gap_end, duration_minutes
 
 
+def _required_number(raw: dict, *keys: str, what: str) -> str:
+    """Return a reported numeric field as a string, or raise when the frame omits it.
+
+    A missing price or size is not a zero: emitting "0" would hand callers a fabricated
+    value that is indistinguishable from a reported zero. The message handler logs the
+    error and drops the frame, the same way a malformed Lighter frame fails validation.
+    """
+    for key in keys:
+        value = raw.get(key)
+        if value is not None and value != "":
+            return str(value)
+    raise ValueError(f"{what} frame without {'/'.join(keys)}: {raw!r:.200}")
+
+
 def _transform_trade(coin: str, raw: dict) -> Trade:
     """Transform raw Hyperliquid trade format to SDK Trade type.
 
@@ -591,8 +605,8 @@ def _transform_trade(coin: str, raw: dict) -> Trade:
     return Trade(
         coin=raw.get("coin", coin),
         side=raw.get("side", "B"),
-        price=str(raw.get("px", "0")),
-        size=str(raw.get("sz", "0")),
+        price=_required_number(raw, "px", what="trade"),
+        size=_required_number(raw, "sz", what="trade"),
         timestamp=timestamp,
         tx_hash=raw.get("hash"),
         trade_id=raw.get("tid"),
@@ -720,8 +734,8 @@ def _transform_liquidation(coin: str, raw: dict) -> Liquidation:
         timestamp=timestamp or datetime.utcnow().isoformat() + "Z",
         liquidated_user=liquidated,
         liquidator_user=liquidator,
-        price=str(raw.get("px") or raw.get("price") or "0"),
-        size=str(raw.get("sz") or raw.get("size") or "0"),
+        price=_required_number(raw, "px", "price", what="liquidation"),
+        size=_required_number(raw, "sz", "size", what="liquidation"),
         side=side,
         mark_price=raw.get("mark_price"),
         closed_pnl=raw.get("closedPnl") or raw.get("closed_pnl"),
@@ -774,10 +788,10 @@ def _transform_orderbook(coin: str, raw: dict) -> OrderBook:
         # Each level is already {px, sz, n} object
         for level in levels[0] or []:
             if isinstance(level, dict):
-                bids.append(PriceLevel(px=str(level.get("px", "0")), sz=str(level.get("sz", "0")), n=int(level.get("n", 0))))
+                bids.append(PriceLevel(px=_required_number(level, "px", what="order book level"), sz=_required_number(level, "sz", what="order book level"), n=int(level.get("n", 0))))
         for level in levels[1] or []:
             if isinstance(level, dict):
-                asks.append(PriceLevel(px=str(level.get("px", "0")), sz=str(level.get("sz", "0")), n=int(level.get("n", 0))))
+                asks.append(PriceLevel(px=_required_number(level, "px", what="order book level"), sz=_required_number(level, "sz", what="order book level"), n=int(level.get("n", 0))))
 
     # Calculate mid price and spread
     mid_price = None
