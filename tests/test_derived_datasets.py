@@ -862,4 +862,4 @@ def test_sdk_intervals_match_the_capability_rows() -> None:
 
 
 def test_version_is_1_18_0() -> None:
-    assert oxarchive.__version__ == "1.18.0"
+    assert oxarchive.__version__ == "1.18.1"

@@ -7,13 +7,15 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.18.1] - 2026-12-07
+
 ### Fixed
 - Live WebSocket trades, liquidations and order book levels that arrive without
   a price or size are now dropped and logged, instead of decoding as `"0"`. A
   reported zero still decodes as `"0"`, so the two can no longer be confused,
   and a book level with no price no longer produces a false mid or spread.
 
-## [1.18.0] - Unreleased
+## [1.18.0] - 2026-12-04
 
 Filter the symbol list by venue.
 
@@ -28,7 +30,7 @@ Filter the symbol list by venue.
   `invalid_parameter`, `param` `exchange` and the accepted names in
   `valid_values`.
 
-## [1.17.0] - Unreleased
+## [1.17.0] - Not published separately; included in 1.18.0
 
 Wallet funding payments on Hyperliquid core and HIP-3.
 
@@ -58,7 +60,7 @@ UTC on HIP-3; a window that ends before then is empty, with
 `meta.coverage_from` and `meta.notice`. Billed at 1,000 rows per credit, with
 a minimum of 1 credit per request.
 
-## [1.16.0] - Unreleased
+## [1.16.0] - 2026-12-01
 
 The momentum factor on Hyperliquid core perps, included with the Build, Pro,
 Scale and Enterprise plans.
