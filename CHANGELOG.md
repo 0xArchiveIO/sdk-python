@@ -7,7 +7,30 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-## [1.19.0] - Unreleased
+## [1.20.0] - Unreleased
+
+Sports odds are not available yet, so the sports methods added in 1.19.0 are
+removed.
+
+### Removed
+- `client.sports` and every method under it, with their async versions:
+  `leagues.list()`, `venues.list()`, `coverage.get()`, `events.list()`,
+  `events.iterate()`, `events.get()`, `odds.current()`, `odds.get()`,
+  `odds.history()` and `odds.iterate_history()`. The API does not serve
+  the sports routes, so these methods could only raise an error.
+- The sports models and literal types (`SportsEvent`, `SportsEventDetail`,
+  `SportsEventOdds`, `SportsEventStatus`, `SportsFeeAdjusted`,
+  `SportsFeeSchedule`, `SportsGap`, `SportsLeague`, `SportsLines`,
+  `SportsMarket`, `SportsMarketFilter`, `SportsOdds`, `SportsOddsChange`,
+  `SportsOutcome`, `SportsOutcomes`, `SportsTeam`, `SportsVenue`,
+  `SportsVenueCoverage`, `SportsVenueEvent`, `SportsVenueOdds`,
+  `SportsVenueRef`), the `Sports*Resource` classes, and
+  `ResponseMeta.event_id`.
+
+Code that imports any of these names must remove those imports. Nothing else
+changes.
+
+## [1.19.0] - 2026-12-07
 
 Sports odds, matched across venues.
 

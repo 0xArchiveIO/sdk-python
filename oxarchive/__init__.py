@@ -16,8 +16,6 @@ two deployments: mainnet and Robinhood Chain.
   client.lighter.positions and client.rh_lighter.positions
 - Webhooks on client.webhooks, with WebhookVerifier to verify deliveries
 - What each venue serves, per datatype, and from when, on client.capabilities()
-- Sports odds matched across venues on client.sports: leagues, venues,
-  coverage, events, and each venue's odds for an event, current or over a window
 - Build-and-above datasets on Hyperliquid core and HIP-3: trade intent
   (client.hyperliquid.trade_intent), USDC flows (client.hyperliquid.usdc_flows),
   breadth above the n-day moving average (client.hyperliquid.breadth_ma),
@@ -172,28 +170,6 @@ from .types import (
     ClassifiedWallet,
     WalletClassification,
     SymbolEntry,
-    # Sports odds
-    SportsMarketFilter,
-    SportsLines,
-    SportsOutcomes,
-    SportsEventStatus,
-    SportsLeague,
-    SportsFeeSchedule,
-    SportsVenue,
-    SportsGap,
-    SportsVenueCoverage,
-    SportsTeam,
-    SportsVenueRef,
-    SportsVenueEvent,
-    SportsFeeAdjusted,
-    SportsOutcome,
-    SportsMarket,
-    SportsVenueOdds,
-    SportsEventOdds,
-    SportsEvent,
-    SportsEventDetail,
-    SportsOdds,
-    SportsOddsChange,
     # Webhook types
     WebhookEventTypeParam,
     WebhookEventTypeMetric,
@@ -301,7 +277,7 @@ except ImportError:
     WS_CHANNELS = None  # type: ignore
     decode_lighter_payload = None  # type: ignore
 
-__version__ = "1.19.0"
+__version__ = "1.20.0"
 
 __all__ = [
     # Client
@@ -414,28 +390,6 @@ __all__ = [
     "ClassifiedWallet",
     "WalletClassification",
     "SymbolEntry",
-    # Sports Odds
-    "SportsMarketFilter",
-    "SportsLines",
-    "SportsOutcomes",
-    "SportsEventStatus",
-    "SportsLeague",
-    "SportsFeeSchedule",
-    "SportsVenue",
-    "SportsGap",
-    "SportsVenueCoverage",
-    "SportsTeam",
-    "SportsVenueRef",
-    "SportsVenueEvent",
-    "SportsFeeAdjusted",
-    "SportsOutcome",
-    "SportsMarket",
-    "SportsVenueOdds",
-    "SportsEventOdds",
-    "SportsEvent",
-    "SportsEventDetail",
-    "SportsOdds",
-    "SportsOddsChange",
     # Webhook Signature Verification
     "WebhookVerifier",
     "WebhookEvent",

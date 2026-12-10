@@ -13,7 +13,7 @@
 
 Pull Hyperliquid and Lighter market data into Python as typed objects: order books, fills, funding, open interest, liquidations and every wallet's positions, live or back through history.
 
-0xArchive is granular market data infrastructure for two venues: Hyperliquid and Lighter. Hyperliquid includes core perps, HIP-3 builder perps, HIP-4 outcome markets, and Hyperliquid Spot. HIP-3, HIP-4, and Spot live under the Hyperliquid namespace (`/v1/hyperliquid/hip3`, `client.hyperliquid.hip3`, etc.). Lighter has two deployments: mainnet (`/v1/lighter`, `client.lighter`) and Robinhood Chain (`/v1/rh-lighter`, `client.rh_lighter`). Account positions are available on Hyperliquid, HIP-3, and both Lighter deployments. Sports odds, matched across venues into one event per game, are on `client.sports`.
+0xArchive is granular market data infrastructure for two venues: Hyperliquid and Lighter. Hyperliquid includes core perps, HIP-3 builder perps, HIP-4 outcome markets, and Hyperliquid Spot. HIP-3, HIP-4, and Spot live under the Hyperliquid namespace (`/v1/hyperliquid/hip3`, `client.hyperliquid.hip3`, etc.). Lighter has two deployments: mainnet (`/v1/lighter`, `client.lighter`) and Robinhood Chain (`/v1/rh-lighter`, `client.rh_lighter`). Account positions are available on Hyperliquid, HIP-3, and both Lighter deployments.
 
 ## Highlights
 
@@ -22,7 +22,6 @@ Pull Hyperliquid and Lighter market data into Python as typed objects: order boo
 - **Sync or async.** Every method has an `a`-prefixed async twin, and iterators follow cursors for you.
 - **Live and replay.** WebSocket streaming and historical replay with `pip install "oxarchive[websocket]"`.
 - **Typed.** Pydantic models for every response, shipped with `py.typed`.
-- **Sports odds across venues.** Moneyline, spread and total prices for each game, matched across venues into one event, now, at any instant or every change over a window. See [Sports Odds](#sports-odds).
 - **Why the market traded.** Trade intent, USDC flows into and out of HyperCore, breadth above the n-day moving average, a positioning cross-section of every perp and the momentum factor, on the Build plan and above.
 
 ## Installation
@@ -116,7 +115,6 @@ First served instant of each dataset, as `client.capabilities()` reports it (tim
 | Lighter | Trades from 2025-01-17 08:43; candles from 2025-08-01; funding, OI and price history from 2025-08-25 15:28; order book from 2026-01-29 02:13; L3 from 2026-03-05 03:33; liquidations from 2026-06-10 | Exact starts vary by market. Maker/taker trade context; L3 caps at 250 orders per side; funding/OI update at ~10s. |
 | Lighter on Robinhood Chain | Trades and liquidations from 2026-06-26 20:10:26 UTC (venue launch); candles from 2026-06-26 20:10; order book, OI, funding and price history from 2026-08-22 18:43 | The second Lighter deployment: USDG-quoted perps (`BTC`) and spot markets (`AAPL-USDG`); `client.rh_lighter.instruments.list()` lists them. No L3. |
 | Build-and-above datasets | Trade intent hourly from 2025-05-25 15:00 (HIP-3 from 2025-10-13 12:00), minute intervals from 2026-07-14 00:00, second intervals for the last 3 days; USDC flows from 2025-09-27 09:33; breadth above the 5-day moving average from 2025-03-27 (HIP-3 from 2025-12-27), each longer average later; positioning for the current window only; the momentum factor from 2025-05-24 01:00 | Included with the Build, Pro, Scale and Enterprise plans. See [Build-and-Above Datasets](#build-and-above-datasets). |
-| Sports odds | Each venue's first served instant is `available_from` on `client.sports.venues.list()`, and `client.sports.coverage.get()` lists its coverage gaps | Main game lines (moneyline, spread and total), matched across venues into canonical events. Every plan includes them. See [Sports Odds](#sports-odds). |
 | Account positions | Hyperliquid change log from 2025-05-25, HIP-3 from 2025-10-13, hourly history from 2026-06-07; wallet funding payments from 2025-09-27 10:00 (HIP-3 from 2025-10-13 13:00); Lighter mainnet from 2025-01-17, Robinhood Chain from 2026-06-26 | Live snapshots every 5 minutes (Hyperliquid, HIP-3) or 2 minutes (Lighter). See [Account Positions](#account-positions). |
 
 `client.capabilities()` returns the first served instant of every datatype on every venue, and `client.symbols.list()` the coverage of each symbol, so a market listed later starts later. See [Capabilities](#capabilities). Free plans read the most recent 30 days of these datasets, except the Build-and-above datasets, which Free does not include. From November 23, 2026, after an account's first 30 days, Free data runs through yesterday (UTC); today's data and live streams need Build.
@@ -127,7 +125,7 @@ Free includes 50,000 credits a month and the most recent rolling 30 days of hist
 
 From November 23, 2026, after an account's first 30 days (counted from sign-up), Free data runs through yesterday (UTC): today's data and live streams need Build, and replays of past days stay on Free. In its first 30 days an account keeps today's data. Build and above are unaffected.
 
-- **REST.** A request whose window reaches into today is refused before it is metered, so it is not charged. That is an `end` (or `timestamp` on a point-in-time route such as `orderbook.get()`) at or after today's 00:00 UTC, a range sent without `end`, which ends now, and every `current()`, `recent()` and summary call, which always read now. The refusal is HTTP 403 `forbidden`, raised as `PlanRequiredError`; `details["reason"]` is `"today_needs_build"` and `details["data_ends_on"]` the last day Free serves (`YYYY-MM-DD`, UTC). The latest instant Free serves is 23:59:59.999 UTC on that day. Instrument and pair lists, HIP-4 outcomes and questions, freshness and the sports methods (`client.sports`) are never refused. See [Error Handling](#error-handling).
+- **REST.** A request whose window reaches into today is refused before it is metered, so it is not charged. That is an `end` (or `timestamp` on a point-in-time route such as `orderbook.get()`) at or after today's 00:00 UTC, a range sent without `end`, which ends now, and every `current()`, `recent()` and summary call, which always read now. The refusal is HTTP 403 `forbidden`, raised as `PlanRequiredError`; `details["reason"]` is `"today_needs_build"` and `details["data_ends_on"]` the last day Free serves (`YYYY-MM-DD`, UTC). The latest instant Free serves is 23:59:59.999 UTC on that day. Instrument and pair lists, HIP-4 outcomes and questions, and freshness are never refused. See [Error Handling](#error-handling).
 - **WebSocket.** A live subscribe is answered with a `WsError` whose `error_code` is `forbidden`, and so is a replay whose `end` is at or after today's 00:00 UTC. Replays of past days are served as before.
 
 ## Async Support
@@ -1644,67 +1642,6 @@ perps = await client.symbols.alist(exchange="hyperliquid")
 ```
 
 `exchange` takes one venue name or a list of them, matched case-insensitively and sent as one comma-separated `exchange` query parameter. Without it the response holds every venue, HIP-4 outcome sides included, which makes it large; pass `exchange` to fetch only the venues you need. An unknown name raises `OxArchiveError` with `error_code` `invalid_parameter`, `param` `exchange` and the accepted names in `valid_values`.
-
-### Sports Odds
-
-Main game lines (moneyline, spread and total) for the games of each league the venues list, matched across venues into one canonical event per game, with every venue's own price. Venues include Hyperliquid HIP-4, Kalshi, Polymarket and Polymarket US. `client.sports.venues.list()` returns the venues served, how each quotes and clocks its prices, its fee schedule and the first instant it is served (`available_from`).
-
-```python
-from datetime import datetime, timedelta, timezone
-
-now = datetime.now(timezone.utc)
-day_ago = now - timedelta(days=1)
-
-# What is served
-leagues = client.sports.leagues.list()   # league id, sport, 2-way or 3-way, venues
-venues = client.sports.venues.list()     # price format, clock, fee schedule, available_from
-coverage = client.sports.coverage.get(venues="kalshi", start=now - timedelta(days=7))
-for venue in coverage:
-    for gap in venue.gaps:
-        print(venue.venue, gap.from_, gap.to, gap.reason)
-
-# Games by scheduled start (default: from 24 hours ago to 8 days later)
-page = client.sports.events.list(league="nfl", status="scheduled")
-event = page.data[0]
-print(event.event_id, event.away.name, "at", event.home.name, event.scheduled_start)
-for listing in event.venues:
-    print(listing.venue, listing.venue_event_id, listing.method, listing.confidence)
-
-# One game: what each venue says about it, and the current main lines
-detail = client.sports.events.get(event.event_id)
-
-# Each venue's prices now
-odds = client.sports.odds.current(event.event_id, market="moneyline")
-for venue in odds.venues:
-    if not venue.collected:
-        continue  # odds.response_meta.notice says why
-    for market in venue.markets:
-        for outcome in market.outcomes:
-            print(venue.venue, market.market_type, outcome.side, outcome.prob, outcome.american)
-
-# The prices at another instant
-earlier = client.sports.odds.get(event.event_id, timestamp=day_ago)
-
-# Every change over a window, across venues, in time order
-changes = client.sports.odds.history(
-    event.event_id, venues=["kalshi", "polymarket"], start=day_ago, end=now
-)
-for row in client.sports.odds.iterate_history(event.event_id, market="spread", start=day_ago):
-    print(row.time or row.observed_at, row.venue, row.side, row.line, row.prob, row.kind)
-
-# Async versions
-odds = await client.sports.odds.acurrent(event.event_id)
-async for event in client.sports.events.aiterate(league="nba"):
-    print(event.slug)
-```
-
-- **Prices.** `prob` is the takeable price as an implied probability, the cost of 1 unit of payout. `decimal` and `american` are derived from it, `price_native` is the venue's own number in `price_format`, and `bid_prob` is the bid where the venue quotes one. `fee_adjusted` applies the venue's fees from the schedule in force at the price's time, with `basis` `published` (the venue's own figure) or `assumed`; it is `None` where no schedule covers the venue.
-- **Lines.** Spread lines are keyed by the home team's handicap. By default each market's main line is returned; `lines="all"` returns every line with `main` set. `outcomes="all"` adds the outcomes that are not on a canonical line (the NO side of a moneyline, of a 3-way market, or at a line that can push), in `other_outcomes` and as history rows.
-- **Clocks.** `time` is the venue's or the chain's time of a price, `None` when the venue sends none, and `observed_at` is when it was received. HIP-4 prices also carry their block (`bn`, `block_time`).
-- **Coverage.** A venue that was not collecting at the instant has `collected` `False` and no prices, and `response_meta.notice` says why. A history window that overlaps a coverage gap names it in `meta.notice`.
-- **Paging.** `events.list()` pages up to 1,000 events (default 100) and `odds.history()` up to 5,000 rows (default 1,000). To page, pass `next_cursor` as `cursor` with the same filters; `start` and `end` can be left out, because the cursor carries the window, and a different window sent with a cursor is refused with `invalid_cursor`. `events.iterate()` and `odds.iterate_history()` follow every page for you.
-- **Errors.** An unknown event id raises `OxArchiveError` with `error_code` `not_found`; a venue that is not served raises `invalid_parameter` with the served venues in `valid_values`.
-- **Plans and credits.** Every plan, Free included, can call every sports method; Free reads the most recent 30 days. The catalogs, one event and the odds at an instant cost 1 credit per call, every venue included. History costs 1 credit per 1,000 rows, at least 1 per call.
 
 ### Data Quality Monitoring
 

@@ -29,14 +29,6 @@ from .positions import (
     LighterAccountsResource,
     LighterPositionsResource,
 )
-from .sports import (
-    SportsCoverageResource,
-    SportsEventsResource,
-    SportsLeaguesResource,
-    SportsOddsResource,
-    SportsResource,
-    SportsVenuesResource,
-)
 from .spot import SpotPairsResource, SpotTwapResource
 from .symbols import SymbolsResource
 from .trade_intent import TradeIntentResource
@@ -90,10 +82,4 @@ __all__ = [
     "PositioningResource",
     "FactorsResource",
     "MomentumResource",
-    "SportsResource",
-    "SportsLeaguesResource",
-    "SportsVenuesResource",
-    "SportsCoverageResource",
-    "SportsEventsResource",
-    "SportsOddsResource",
 ]
