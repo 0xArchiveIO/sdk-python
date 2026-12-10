@@ -15,7 +15,6 @@ from .resources import (
     FundingResource,
     OpenInterestResource,
     DataQualityResource,
-    SportsResource,
     SymbolsResource,
     Web3Resource,
     WebhooksResource,
@@ -51,10 +50,6 @@ class Client:
     datatype), `client.symbols` (the public symbol universe),
     `client.data_quality`, and `client.webhooks` (push delivery; verify
     deliveries with :class:`~oxarchive.WebhookVerifier`).
-
-    Sports odds: `client.sports` (leagues, venues, coverage, events matched
-    across venues, and each venue's odds for an event, current or over a
-    window).
 
     Every request sends the API version this SDK is written against
     (``0xArchive-Version: 2026-10-01``). Errors raise
@@ -172,12 +167,6 @@ class Client:
         # Public symbol universe (cross-venue discovery)
         self.symbols = SymbolsResource(self._http)
         """Every public symbol across venue families, with coverage dates"""
-
-        # Sports odds matched across venues
-        self.sports = SportsResource(self._http)
-        """Sports odds: leagues, venues, coverage, events and each venue's
-        prices for an event (``client.sports.venues.list()`` gives each
-        venue's first served instant)"""
 
         # Webhooks (push delivery). Delivery needs a paid plan; the estimate
         # and dry-run previews are available on every plan.

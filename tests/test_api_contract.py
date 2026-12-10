@@ -63,7 +63,6 @@ from oxarchive.websocket import (
 
 T_START = 1790640000000  # 2026-09-29T00:00:00Z
 T_END = 1790726400000  # 2026-09-30T00:00:00Z
-SPORTS_EVENT = "0b9f6c1e-4d7a-4c55-9a43-2f1d8e6b7a10"
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -102,11 +101,6 @@ SYNC_CALLS: list[Callable[[oxarchive.Client], Any]] = [
     lambda c: c.hyperliquid.usdc_flows.volume(start=T_START, end=T_END),
     lambda c: c.hyperliquid.hip3.breadth_ma.history(50, start=T_START, end=T_END),
     lambda c: c.hyperliquid.hip3.positioning.current("24h"),
-    lambda c: c.sports.leagues.list(),
-    lambda c: c.sports.venues.list(),
-    lambda c: c.sports.coverage.get(),
-    lambda c: c.sports.events.list(),
-    lambda c: c.sports.odds.history(SPORTS_EVENT),
 ]
 
 
@@ -880,8 +874,6 @@ PAGED_CALLS: list[tuple[str, Callable[[oxarchive.Client], CursorResponse[Any]]]]
     ("hip4.outcomes", lambda c: c.hyperliquid.hip4.outcomes.list()),
     ("hip4.questions", lambda c: c.hyperliquid.hip4.questions.list()),
     ("breadth.history", lambda c: c.hyperliquid.hip3.breadth.history()),
-    ("sports.events", lambda c: c.sports.events.list()),
-    ("sports.odds.history", lambda c: c.sports.odds.history(SPORTS_EVENT)),
 ]
 
 
