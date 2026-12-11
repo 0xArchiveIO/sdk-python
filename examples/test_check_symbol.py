@@ -102,6 +102,16 @@ def test_cli_prints_suggestions_only_when_available(monkeypatch, capsys, symbol)
     assert calls == [("instruments",)]
 
 
+@pytest.mark.parametrize("venue,symbol", [("hyperliquid", "kPEPE"), ("lighter", "BTC")])
+def test_duplicate_exact_symbol_is_ambiguous(venue, symbol):
+    original, _ = fake_client(venue=venue)
+    catalog = getattr(original, venue).instruments.list() * 2
+    client, calls = fake_client(venue=venue, catalog=catalog)
+    with pytest.raises(CheckError, match="ambiguous"):
+        check_symbol(client, venue, symbol, START, END)
+    assert calls == [("instruments",)]
+
+
 def test_listed_symbol_without_trades():
     client, calls = fake_client()
     result = check_symbol(client, "hyperliquid", "kPEPE", START, END)
@@ -143,31 +153,85 @@ def test_inconsistent_legs_cannot_prove_one_trade(change):
         check_symbol(client, "hyperliquid", "kPEPE", START, END)
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"trade_id": None},
+        {"trade_id": ""},
+        {"timestamp": None},
+        {"timestamp": START.replace(tzinfo=None)},
+        {"timestamp": START + timedelta(microseconds=1)},
+        {"price": "bad"},
+        {"price": "NaN"},
+        {"price": "0"},
+        {"size": "Infinity"},
+        {"size": "-1"},
+        {"side": "X"},
+    ],
+)
+def test_malformed_single_leg_cannot_prove_one_trade(change):
+    row = trade(START)
+    vars(row).update(change)
+    client, _ = fake_client([row])
+    with pytest.raises(CheckError, match="invalid trade leg"):
+        check_symbol(client, "hyperliquid", "kPEPE", START, END)
+
+
+@pytest.mark.parametrize("venue,symbol", [("hyperliquid", "kPEPE"), ("lighter", "BTC")])
 @pytest.mark.parametrize("timestamp", [START - MS, END])
-def test_trade_outside_half_open_window_is_not_counted(timestamp):
-    client, _ = fake_client([trade(timestamp)])
-    result = check_symbol(client, "hyperliquid", "kPEPE", START, END)
-    assert result.status == "no_trades"
-
-
-def test_lighter_marks_empty_window_past_watermark_as_incomplete():
-    watermark = START - MS
-    client, _ = fake_client(watermark=watermark, venue="lighter")
-    result = check_symbol(client, "lighter", "BTC", START, END)
-    assert result.status == "no_trades"
-    assert result.finalized_through == watermark
-
-
-def test_lighter_can_verify_a_trade_in_the_finalized_portion():
-    timestamp = START + MS
-    watermark = START + timedelta(hours=12)
+def test_trade_outside_wire_window_is_an_inconsistent_response(
+    venue, symbol, timestamp
+):
     client, _ = fake_client(
-        [trade(timestamp, "BTC")], watermark=watermark, venue="lighter"
+        [trade(timestamp, symbol)], venue=venue, watermark=START - MS
     )
+    with pytest.raises(CheckError, match="outside the requested wire bounds"):
+        check_symbol(client, venue, symbol, START, END)
+
+
+@pytest.mark.parametrize(
+    "start,watermark,timestamp,status",
+    [
+        (START, START - MS, None, "incomplete"),
+        (START + MS, START - MS, None, "incomplete"),
+        (START, START, None, "incomplete"),
+        (START, START, START, "verified"),
+        (START, START, START + MS, "incomplete"),
+        (START, END - MS, None, "no_trades"),
+        (START, END - MS, END - MS, "verified"),
+        (START, END - 2 * MS, END - 2 * MS, "verified"),
+    ],
+)
+def test_lighter_coverage_uses_inclusive_watermark(start, watermark, timestamp, status):
+    rows = [] if timestamp is None else [trade(timestamp, "BTC")]
+    client, calls = fake_client(rows, watermark=watermark, venue="lighter")
+    result = check_symbol(client, "lighter", "BTC", start, END)
+    assert result.status == status
+    assert result.finalized_through == watermark
+    assert result.trade_timestamp == (timestamp if status == "verified" else None)
+    assert calls[-1] == ("trades", "BTC", {"start": start, "end": END - MS, "limit": 1})
+
+
+def test_lighter_follows_cursor_after_in_window_unfinalized_leg(monkeypatch):
+    watermark = START + MS
+    client, calls = fake_client(venue="lighter", watermark=watermark)
+
+    def next_page(symbol, **params):
+        calls.append(("trades", symbol, params))
+        has_more = "cursor" not in params
+        return SimpleNamespace(
+            data=[trade(watermark + MS if has_more else watermark, "BTC")],
+            meta=SimpleNamespace(finalized_through=watermark),
+            has_more=has_more,
+            next_cursor="next" if has_more else None,
+        )
+
+    monkeypatch.setattr(client.lighter.trades, "history", next_page)
     result = check_symbol(client, "lighter", "BTC", START, END)
     assert result.status == "verified"
-    assert result.finalized_through == watermark
-    assert result.trade_timestamp == timestamp
+    assert result.trade_timestamp == watermark
+    assert len(calls) == 3
+    assert calls[2] == ("trades", "BTC", {**calls[1][2], "cursor": "next"})
 
 
 def test_missing_lighter_watermark_is_not_an_empty_window():
@@ -177,16 +241,24 @@ def test_missing_lighter_watermark_is_not_an_empty_window():
 
 
 @pytest.mark.parametrize(
-    "venue,symbol,watermark,listed_info,checked_window",
+    "venue,symbol,watermark,listed_info,checked_window,exit_code",
     [
-        ("hyperliquid", "AI", None, "active: False", "recorded between"),
-        ("lighter", "BTC", END, "market ID 1, status inactive", "recorded between"),
+        ("hyperliquid", "AI", None, "active: False", "recorded between", 3),
         (
             "lighter",
             "BTC",
-            START + timedelta(hours=12),
+            END - MS,
             "market ID 1, status inactive",
-            "recorded in the finalized portion",
+            "recorded between",
+            3,
+        ),
+        (
+            "lighter",
+            "BTC",
+            START,
+            "market ID 1, status inactive",
+            f"[{START.isoformat()}, {(START + MS).isoformat()})",
+            4,
         ),
         (
             "lighter",
@@ -194,11 +266,19 @@ def test_missing_lighter_watermark_is_not_an_empty_window():
             START - MS,
             "market ID 1, status inactive",
             "none of the requested window is finalized",
+            4,
         ),
     ],
 )
-def test_no_trades_cli_includes_catalog_status(
-    monkeypatch, capsys, venue, symbol, watermark, listed_info, checked_window
+def test_negative_cli_includes_catalog_status_and_coverage(
+    monkeypatch,
+    capsys,
+    venue,
+    symbol,
+    watermark,
+    listed_info,
+    checked_window,
+    exit_code,
 ):
     catalog = (
         [Instrument(name=symbol, szDecimals=1, isActive=False)]
@@ -209,22 +289,33 @@ def test_no_trades_cli_includes_catalog_status(
     monkeypatch.setenv("OXARCHIVE_API_KEY", "synthetic-offline")
     monkeypatch.setattr(example, "Client", lambda **_: nullcontext(client))
     args = [venue, symbol, "--start", START.isoformat(), "--end", END.isoformat()]
-    assert example.main(args) == 3
+    assert example.main(args) == exit_code
     stdout = capsys.readouterr().out
     assert f"{venue} {symbol}: listed ({listed_info})" in stdout
     assert checked_window in stdout
-    if watermark is not None and watermark < END:
-        assert "after finalized_through" in stdout
+    if exit_code == 4:
+        assert "incomplete" in stdout
         assert "no trades recorded between" not in stdout
+    else:
+        assert "incomplete" not in stdout
 
 
 @pytest.mark.parametrize(
-    "status,message",
-    [(401, "authentication failed"), (403, "plan"), (429, "17 seconds")],
+    "status,error_code,message",
+    [
+        (401, None, "authentication failed"),
+        (403, None, "plan"),
+        (402, None, "insufficient credits"),
+        (403, "insufficient_credits", "insufficient credits"),
+        (429, "insufficient_credits", "insufficient credits"),
+        (429, "rate_limited", "17 seconds"),
+    ],
 )
-def test_cli_reports_safe_api_error(monkeypatch, capsys, status, message):
+def test_cli_reports_safe_api_error(monkeypatch, capsys, status, error_code, message):
     def refused(**_):
-        raise OxArchiveError("private-body", status, details={"retry_after": 17})
+        raise OxArchiveError(
+            "private-body", status, error_code=error_code, details={"retry_after": 17}
+        )
 
     monkeypatch.setenv("OXARCHIVE_API_KEY", "synthetic-offline")
     monkeypatch.setattr(example, "Client", refused)
@@ -233,3 +324,5 @@ def test_cli_reports_safe_api_error(monkeypatch, capsys, status, message):
     assert output.out == ""
     assert message in output.err
     assert "private-body" not in output.err
+    if "insufficient credits" in message:
+        assert "retry" not in output.err

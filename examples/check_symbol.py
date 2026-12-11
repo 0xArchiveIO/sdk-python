@@ -8,10 +8,12 @@
 Hyperliquid means core perps; Lighter means mainnet. The default is yesterday,
 UTC. Use the exact spelling in the current catalog (for example, kPEPE).
 Windows are [start, end). ISO dates and times without offsets are UTC.
-For Lighter, choose a window before the finalization watermark to check it all.
+For Lighter, finalized_through is the last finalized millisecond. For this
+existence check, any valid recorded history type qualifies.
 One trade verifies existence, not completeness of the trade history.
 
-Exit codes: 0 verified, 1 input or API error, 2 not found, 3 no trades verified.
+Exit codes: 0 verified, 1 input or API error, 2 not found,
+3 no trades in a fully checked window, 4 incomplete coverage with no trade found.
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ import os
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from difflib import get_close_matches
 from typing import Literal, Optional, Union
 
@@ -37,9 +40,9 @@ SIGNUP_URL = (
 
 @dataclass
 class Result:
-    """A no_trades result past finalized_through is not a full-window negative."""
+    """No trades is a full-window negative; incomplete is not."""
 
-    status: Literal["verified", "not_found", "no_trades"]
+    status: Literal["verified", "not_found", "no_trades", "incomplete"]
     instrument: Optional[Union[Instrument, LighterInstrument]] = None
     trade_timestamp: Optional[datetime] = None
     trade_price: Optional[str] = None
@@ -63,17 +66,44 @@ def ceil_to_ms(value: datetime) -> datetime:
     return value + timedelta(microseconds=(-value.microsecond) % 1000)
 
 
-def single_trade(rows: list[Trade], symbol: str) -> Optional[Trade]:
+def positive_decimal(value: str) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        number = Decimal(value)
+    except InvalidOperation:
+        return False
+    return number.is_finite() and number > 0
+
+
+def single_trade(
+    rows: list[Trade], symbol: str, wire_start: datetime, wire_end: datetime
+) -> Optional[Trade]:
     """Accept a single leg or a consistent two-leg record of one trade."""
-    if any(row.coin != symbol for row in rows):
-        raise CheckError("The API returned a trade for a different symbol.")
     if len(rows) > 2:
         raise CheckError("The API returned more than one trade for limit=1.")
+    for row in rows:
+        if row.coin != symbol:
+            raise CheckError("The API returned a trade for a different symbol.")
+        timestamp = row.timestamp
+        if not (
+            type(row.trade_id) is int
+            and isinstance(timestamp, datetime)
+            and timestamp.utcoffset() is not None
+            and timestamp.microsecond % 1000 == 0
+            and row.side in ("A", "B")
+            and positive_decimal(row.price)
+            and positive_decimal(row.size)
+        ):
+            raise CheckError("The API returned an invalid trade leg.")
+        if not wire_start <= timestamp <= wire_end:
+            raise CheckError(
+                "The API returned a trade outside the requested wire bounds."
+            )
     if len(rows) == 2:
         left, right = rows
         if not (
-            left.trade_id is not None
-            and left.trade_id == right.trade_id
+            left.trade_id == right.trade_id
             and {left.side, right.side} == {"A", "B"}
             and {left.crossed, right.crossed} == {True, False}
             and (left.timestamp, left.price, left.size)
@@ -94,42 +124,55 @@ def check_symbol(
     if wire_start > wire_end:
         raise CheckError("The window must contain at least one millisecond tick.")
 
-    catalog: dict[str, Union[Instrument, LighterInstrument]]
+    catalog: list[tuple[str, Union[Instrument, LighterInstrument]]]
     if venue == "hyperliquid":
-        catalog = {entry.name: entry for entry in client.hyperliquid.instruments.list()}
+        catalog = [
+            (entry.name, entry) for entry in client.hyperliquid.instruments.list()
+        ]
         trades = client.hyperliquid.trades
     elif venue == "lighter":
-        catalog = {entry.symbol: entry for entry in client.lighter.instruments.list()}
+        catalog = [(entry.symbol, entry) for entry in client.lighter.instruments.list()]
         trades = client.lighter.trades
     else:
         raise CheckError("Venue must be hyperliquid or lighter.")
-    instrument = catalog.get(symbol)
-    if instrument is None:
+    matches = [entry for name, entry in catalog if name == symbol]
+    if len(matches) > 1:
+        raise CheckError("ambiguous")
+    if not matches:
+        names = list(dict.fromkeys(name for name, _ in catalog))
         folded = symbol.casefold()
-        suggestions = [name for name in catalog if name.casefold() == folded][:3]
+        suggestions = [name for name in names if name.casefold() == folded][:3]
         if len(suggestions) < 3:
-            alternatives = [name for name in catalog if name not in suggestions]
+            alternatives = [name for name in names if name not in suggestions]
             suggestions += get_close_matches(
                 symbol, alternatives, n=3 - len(suggestions), cutoff=0.75
             )
         return Result("not_found", suggestions=suggestions)
+    instrument = matches[0]
 
     page = trades.history(symbol, start=wire_start, end=wire_end, limit=1)
-    watermark = page.meta.finalized_through if page.meta else None
-    if venue == "lighter" and watermark is None:
-        raise CheckError("Lighter did not return its finalization watermark.")
-    checked_end = min(end, watermark) if watermark is not None else end
+    watermark = None
+    if venue == "lighter":
+        watermark = page.meta.finalized_through if page.meta else None
+        if watermark is None:
+            raise CheckError("Lighter did not return its finalization watermark.")
+    fully_checked = watermark is None or wire_end <= watermark
 
     cursors = set()
     while True:
-        trade = single_trade(page.data, symbol)
-        if trade is not None and start <= trade.timestamp < checked_end:
+        trade = single_trade(page.data, symbol, wire_start, wire_end)
+        # Every wire tick is in [start, end). Only finalized Lighter ticks qualify.
+        if trade is not None and (watermark is None or trade.timestamp <= watermark):
             return Result(
                 "verified", instrument, trade.timestamp, trade.price, watermark
             )
-        if checked_end <= start or not page.has_more:
-            return Result("no_trades", instrument, finalized_through=watermark)
-        # An empty or out-of-window page with a cursor does not prove absence.
+        if not page.has_more or (watermark is not None and wire_start > watermark):
+            return Result(
+                "no_trades" if fully_checked else "incomplete",
+                instrument,
+                finalized_through=watermark,
+            )
+        # An empty or unfinalized page with a cursor does not prove absence.
         cursor = page.next_cursor
         if cursor is None or cursor in cursors:
             raise CheckError("The API reported more trades without a new cursor.")
@@ -149,12 +192,12 @@ def parse_iso(value: str) -> datetime:
 
 
 def api_message(error: OxArchiveError) -> str:
+    if error.error_code == "insufficient_credits" or error.code == 402:
+        return "The API key has insufficient credits."
     if error.code == 0:
         return "Could not reach the 0xArchive API."
     if error.code == 401:
         return "API authentication failed. Check OXARCHIVE_API_KEY."
-    if error.code == 402:
-        return "The API key has insufficient credits."
     if error.code == 403 or error.error_code == "historical_depth_exceeded":
         return "The API key or plan does not allow this request or history window."
     if error.code == 429:
@@ -222,18 +265,19 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     print(f"Window: [{start.isoformat()}, {end.isoformat()})")
     watermark = result.finalized_through
-    if watermark is not None and end > watermark:
-        print(f"Requested end is after finalized_through ({watermark.isoformat()}).")
-        print("The portion at or after the watermark was not checked.")
-        if result.status == "no_trades":
-            if start >= watermark:
-                print(f"{listed}, but none of the requested window is finalized.")
-            else:
-                print(
-                    f"{listed}, but no trades recorded in the finalized portion "
-                    f"[{start.isoformat()}, {watermark.isoformat()})."
-                )
-            return 3
+    if watermark is not None and ceil_to_ms(end) - MILLISECOND > watermark:
+        print(
+            f"The requested window extends past finalized_through ({watermark.isoformat()})."
+        )
+        if ceil_to_ms(start) > watermark:
+            print(f"{listed}; incomplete: none of the requested window is finalized.")
+        else:
+            checked_end = watermark + MILLISECOND
+            print(f"Checked range: [{start.isoformat()}, {checked_end.isoformat()}).")
+            if result.status == "incomplete":
+                print(f"{listed}; incomplete: no trades recorded in the checked range.")
+    if result.status == "incomplete":
+        return 4
     if result.status == "no_trades":
         print(
             f"{listed}, but no trades recorded between "
