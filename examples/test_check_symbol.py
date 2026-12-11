@@ -17,7 +17,15 @@ END = START + timedelta(days=1)
 MS = timedelta(milliseconds=1)
 
 
-def fake_client(trades=(), *, watermark=None, venue="hyperliquid", catalog=None):
+def fake_client(
+    trades=(),
+    *,
+    watermark=None,
+    venue="hyperliquid",
+    catalog=None,
+    has_more=False,
+    next_cursor=None,
+):
     calls = []
 
     def list_instruments():
@@ -35,7 +43,9 @@ def fake_client(trades=(), *, watermark=None, venue="hyperliquid", catalog=None)
     def history(symbol, **params):
         calls.append(("trades", symbol, params))
         meta = SimpleNamespace(finalized_through=watermark)
-        return SimpleNamespace(data=list(trades), meta=meta, has_more=False)
+        return SimpleNamespace(
+            data=list(trades), meta=meta, has_more=has_more, next_cursor=next_cursor
+        )
 
     resources = SimpleNamespace(
         instruments=SimpleNamespace(list=list_instruments),
@@ -140,6 +150,33 @@ def test_two_matching_legs_can_prove_one_trade():
     assert result.status == "verified"
 
 
+@pytest.mark.parametrize("crossed", [[1], [True, 0], [1, False], [True, False]])
+def test_sdk_history_does_not_coerce_wire_crossed(monkeypatch, crossed):
+    calls = []
+    rows = [
+        vars(trade(START)) | {"crossed": value, "side": "BA"[i]}
+        for i, value in enumerate(crossed)
+    ]
+
+    def get(path, params=None):
+        calls.append(path)
+        if path.endswith("/instruments"):
+            return {"data": [{"name": "kPEPE", "szDecimals": 1}]}
+        return {"data": rows, "meta": {"has_more": False}}
+
+    with Client(api_key="synthetic-offline") as client:
+        monkeypatch.setattr(client._http, "get", get)
+        if all(type(value) is bool for value in crossed):
+            assert (
+                check_symbol(client, "hyperliquid", "kPEPE", START, END).status
+                == "verified"
+            )
+        else:
+            with pytest.raises(CheckError, match="invalid trade leg"):
+                check_symbol(client, "hyperliquid", "kPEPE", START, END)
+    assert calls == ["/v1/hyperliquid/instruments", "/v1/hyperliquid/trades/KPEPE"]
+
+
 @pytest.mark.parametrize(
     "change",
     [{"trade_id": 43}, {"side": "B"}, {"crossed": True}, {"price": "2"}],
@@ -167,6 +204,8 @@ def test_inconsistent_legs_cannot_prove_one_trade(change):
         {"size": "Infinity"},
         {"size": "-1"},
         {"side": "X"},
+        {"crossed": 0},
+        {"crossed": 1},
     ],
 )
 def test_malformed_single_leg_cannot_prove_one_trade(change):
@@ -210,6 +249,49 @@ def test_lighter_coverage_uses_inclusive_watermark(start, watermark, timestamp, 
     assert result.finalized_through == watermark
     assert result.trade_timestamp == (timestamp if status == "verified" else None)
     assert calls[-1] == ("trades", "BTC", {"start": start, "end": END - MS, "limit": 1})
+
+
+@pytest.mark.parametrize("watermark", [None, START - MS, START])
+@pytest.mark.parametrize(
+    "has_more,next_cursor,message",
+    [
+        (False, "extra", "without more trades"),
+        (True, None, "without a new cursor"),
+        (True, "", "without a new cursor"),
+    ],
+)
+def test_contradictory_page_cannot_prove_absence(
+    watermark, has_more, next_cursor, message
+):
+    venue, symbol = (
+        ("hyperliquid", "kPEPE") if watermark is None else ("lighter", "BTC")
+    )
+    client, calls = fake_client(
+        venue=venue, watermark=watermark, has_more=has_more, next_cursor=next_cursor
+    )
+    with pytest.raises(CheckError, match=message):
+        check_symbol(client, venue, symbol, START, END)
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("flag", ["--start", "--end"])
+@pytest.mark.parametrize("suffix", [".0000001Z", ".1230+00:00"])
+def test_cli_rejects_submillisecond_timestamp_before_api(
+    monkeypatch, capsys, flag, suffix
+):
+    monkeypatch.setenv("OXARCHIVE_API_KEY", "synthetic-offline")
+    monkeypatch.setattr(
+        example, "Client", lambda **_: pytest.fail("must not call the API")
+    )
+    assert (
+        example.main(["hyperliquid", "BTC", flag, "2026-12-10T00:00:00" + suffix]) == 1
+    )
+    assert "millisecond precision" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("suffix", [".123Z", ".123+00:00"])
+def test_iso_parser_accepts_milliseconds(suffix):
+    assert example.parse_iso("2026-12-01T00:00:00" + suffix) == START + 123 * MS
 
 
 def test_lighter_follows_cursor_after_in_window_unfinalized_leg(monkeypatch):

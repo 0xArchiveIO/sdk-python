@@ -20,14 +20,19 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
+from copy import copy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from difflib import get_close_matches
-from typing import Literal, Optional, Union
+from types import SimpleNamespace
+from typing import Any, Literal, Optional, Union, cast
 
 from oxarchive import Client, OxArchiveError
+from oxarchive.http import HttpClient
+from oxarchive.resources.trades import TradesResource
 from oxarchive.types import Instrument, LighterInstrument, Trade
 
 MILLISECOND = timedelta(milliseconds=1)
@@ -76,6 +81,23 @@ def positive_decimal(value: str) -> bool:
     return number.is_finite() and number > 0
 
 
+def strict_trade_resource(trades: TradesResource) -> TradesResource:
+    # The SDK can coerce JSON integers to booleans before exposing Trade.
+    # Wrap only this resource's GET, without modifying a caller-owned client.
+    def get(path: str, params: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+        body = trades._http.get(path, params=params)
+        if any(
+            not isinstance(row, dict) or type(row.get("crossed")) is not bool
+            for row in body["data"]
+        ):
+            raise CheckError("The API returned an invalid trade leg.")
+        return body
+
+    resource = copy(trades)
+    resource._http = cast(HttpClient, SimpleNamespace(get=get))
+    return resource
+
+
 def single_trade(
     rows: list[Trade], symbol: str, wire_start: datetime, wire_end: datetime
 ) -> Optional[Trade]:
@@ -88,6 +110,7 @@ def single_trade(
         timestamp = row.timestamp
         if not (
             type(row.trade_id) is int
+            and type(row.crossed) is bool
             and isinstance(timestamp, datetime)
             and timestamp.utcoffset() is not None
             and timestamp.microsecond % 1000 == 0
@@ -150,6 +173,8 @@ def check_symbol(
         return Result("not_found", suggestions=suggestions)
     instrument = matches[0]
 
+    if isinstance(trades, TradesResource):
+        trades = strict_trade_resource(trades)
     page = trades.history(symbol, start=wire_start, end=wire_end, limit=1)
     watermark = None
     if venue == "lighter":
@@ -166,6 +191,12 @@ def check_symbol(
             return Result(
                 "verified", instrument, trade.timestamp, trade.price, watermark
             )
+        cursor = page.next_cursor
+        if page.has_more:
+            if not cursor or not cursor.strip() or cursor in cursors:
+                raise CheckError("The API reported more trades without a new cursor.")
+        elif cursor:
+            raise CheckError("The API returned a next cursor without more trades.")
         if not page.has_more or (watermark is not None and wire_start > watermark):
             return Result(
                 "no_trades" if fully_checked else "incomplete",
@@ -173,9 +204,7 @@ def check_symbol(
                 finalized_through=watermark,
             )
         # An empty or unfinalized page with a cursor does not prove absence.
-        cursor = page.next_cursor
-        if cursor is None or cursor in cursors:
-            raise CheckError("The API reported more trades without a new cursor.")
+        assert cursor is not None
         cursors.add(cursor)
         page = trades.history(
             symbol, start=wire_start, end=wire_end, limit=1, cursor=cursor
@@ -185,6 +214,10 @@ def check_symbol(
 def parse_iso(value: str) -> datetime:
     if value.endswith("Z"):
         value = value[:-1] + "+00:00"
+    if re.search(r"[.,]\d{4,}", value):
+        raise argparse.ArgumentTypeError(
+            "use millisecond precision (at most 3 fractional digits)"
+        )
     try:
         return utc(datetime.fromisoformat(value))
     except (ValueError, OverflowError):
