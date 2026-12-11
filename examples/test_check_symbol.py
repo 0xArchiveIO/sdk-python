@@ -10,20 +10,27 @@ import pytest
 from check_symbol import CheckError, check_symbol
 
 from oxarchive import Client, OxArchiveError
+from oxarchive.types import Instrument, LighterInstrument
 
 START = datetime(2026, 12, 1, tzinfo=timezone.utc)
 END = START + timedelta(days=1)
 MS = timedelta(milliseconds=1)
 
 
-def fake_client(trades=(), *, watermark=None, venue="hyperliquid"):
+def fake_client(trades=(), *, watermark=None, venue="hyperliquid", catalog=None):
     calls = []
 
     def list_instruments():
         calls.append(("instruments",))
+        if catalog is not None:
+            return catalog
         if venue == "lighter":
-            return [SimpleNamespace(symbol="BTC", status="active", market_id=1)]
-        return [SimpleNamespace(name="kPEPE", is_active=True, max_leverage=10)]
+            return [
+                LighterInstrument.model_construct(
+                    symbol="BTC", status="inactive", market_id=1
+                )
+            ]
+        return [Instrument(name="kPEPE", szDecimals=1, maxLeverage=10)]
 
     def history(symbol, **params):
         calls.append(("trades", symbol, params))
@@ -50,18 +57,48 @@ def trade(timestamp, coin="kPEPE"):
 
 
 @pytest.mark.parametrize(
-    "venue,symbol",
+    "venue,symbol,suggestions",
     [
-        ("hyperliquid", "KPEPE"),
-        ("hyperliquid", "kpepe"),
-        ("hyperliquid", "BTC-PERP"),
-        ("lighter", "btc"),
+        ("hyperliquid", "KPEPE", ["kPEPE"]),
+        ("hyperliquid", "kpepe", ["kPEPE"]),
+        ("hyperliquid", "BTC-PERP", []),
+        ("lighter", "btc", ["BTC"]),
     ],
 )
-def test_catalog_miss_never_requests_trades(venue, symbol):
+def test_catalog_miss_never_requests_trades(venue, symbol, suggestions):
     client, calls = fake_client(venue=venue)
     result = check_symbol(client, venue, symbol, START, END)
     assert result.status == "not_found"
+    assert calls == [("instruments",)]
+    assert result.suggestions == suggestions
+
+
+def test_suggestions_prioritize_case_match_and_stop_at_three():
+    catalog = [
+        Instrument(name=name, szDecimals=1)
+        for name in ("KPEPER", "PEPE", "KPEPE123", "kPEPE", "DOGE")
+    ]
+    client, calls = fake_client(catalog=catalog)
+    result = check_symbol(client, "hyperliquid", "KPEPE", START, END)
+    assert result.status == "not_found"
+    assert calls == [("instruments",)]
+    assert result.suggestions == ["kPEPE", "KPEPER", "PEPE"]
+
+
+@pytest.mark.parametrize("symbol", ["KPEPE", "BTC-PERP"])
+def test_cli_prints_suggestions_only_when_available(monkeypatch, capsys, symbol):
+    catalog = [Instrument(name=name, szDecimals=1) for name in ("kPEPE", "PEOPLE")]
+    client, calls = fake_client(catalog=catalog)
+    monkeypatch.setenv("OXARCHIVE_API_KEY", "synthetic-offline")
+    monkeypatch.setattr(example, "Client", lambda **_: nullcontext(client))
+    assert example.main(["hyperliquid", symbol]) == 2
+    stdout = capsys.readouterr().out
+    assert f"{symbol} not found" in stdout
+    prefix = "Listed symbols with a similar spelling:"
+    if symbol == "KPEPE":
+        assert f"{prefix} kPEPE" in stdout.splitlines()
+    else:
+        assert prefix not in stdout
     assert calls == [("instruments",)]
 
 
@@ -139,16 +176,46 @@ def test_missing_lighter_watermark_is_not_an_empty_window():
         check_symbol(client, "lighter", "BTC", START, END)
 
 
-def test_incomplete_lighter_window_has_no_full_window_negative(monkeypatch, capsys):
-    client, _ = fake_client(watermark=START - MS, venue="lighter")
+@pytest.mark.parametrize(
+    "venue,symbol,watermark,listed_info,checked_window",
+    [
+        ("hyperliquid", "AI", None, "active: False", "recorded between"),
+        ("lighter", "BTC", END, "market ID 1, status inactive", "recorded between"),
+        (
+            "lighter",
+            "BTC",
+            START + timedelta(hours=12),
+            "market ID 1, status inactive",
+            "recorded in the finalized portion",
+        ),
+        (
+            "lighter",
+            "BTC",
+            START - MS,
+            "market ID 1, status inactive",
+            "none of the requested window is finalized",
+        ),
+    ],
+)
+def test_no_trades_cli_includes_catalog_status(
+    monkeypatch, capsys, venue, symbol, watermark, listed_info, checked_window
+):
+    catalog = (
+        [Instrument(name=symbol, szDecimals=1, isActive=False)]
+        if venue == "hyperliquid"
+        else None
+    )
+    client, _ = fake_client(catalog=catalog, watermark=watermark, venue=venue)
     monkeypatch.setenv("OXARCHIVE_API_KEY", "synthetic-offline")
     monkeypatch.setattr(example, "Client", lambda **_: nullcontext(client))
-    args = ["lighter", "BTC", "--start", START.isoformat(), "--end", END.isoformat()]
+    args = [venue, symbol, "--start", START.isoformat(), "--end", END.isoformat()]
     assert example.main(args) == 3
     stdout = capsys.readouterr().out
-    assert "after finalized_through" in stdout
-    assert "none of the requested window is finalized" in stdout
-    assert "no trades recorded between" not in stdout
+    assert f"{venue} {symbol}: listed ({listed_info})" in stdout
+    assert checked_window in stdout
+    if watermark is not None and watermark < END:
+        assert "after finalized_through" in stdout
+        assert "no trades recorded between" not in stdout
 
 
 @pytest.mark.parametrize(

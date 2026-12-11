@@ -19,8 +19,9 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
+from difflib import get_close_matches
 from typing import Literal, Optional, Union
 
 from oxarchive import Client, OxArchiveError
@@ -43,6 +44,7 @@ class Result:
     trade_timestamp: Optional[datetime] = None
     trade_price: Optional[str] = None
     finalized_through: Optional[datetime] = None
+    suggestions: list[str] = field(default_factory=list)
 
 
 class CheckError(Exception):
@@ -92,21 +94,25 @@ def check_symbol(
     if wire_start > wire_end:
         raise CheckError("The window must contain at least one millisecond tick.")
 
-    instrument: Optional[Union[Instrument, LighterInstrument]]
+    catalog: dict[str, Union[Instrument, LighterInstrument]]
     if venue == "hyperliquid":
-        catalog = client.hyperliquid.instruments.list()
-        instrument = next((entry for entry in catalog if entry.name == symbol), None)
+        catalog = {entry.name: entry for entry in client.hyperliquid.instruments.list()}
         trades = client.hyperliquid.trades
     elif venue == "lighter":
-        lighter_catalog = client.lighter.instruments.list()
-        instrument = next(
-            (entry for entry in lighter_catalog if entry.symbol == symbol), None
-        )
+        catalog = {entry.symbol: entry for entry in client.lighter.instruments.list()}
         trades = client.lighter.trades
     else:
         raise CheckError("Venue must be hyperliquid or lighter.")
+    instrument = catalog.get(symbol)
     if instrument is None:
-        return Result("not_found")
+        folded = symbol.casefold()
+        suggestions = [name for name in catalog if name.casefold() == folded][:3]
+        if len(suggestions) < 3:
+            alternatives = [name for name in catalog if name not in suggestions]
+            suggestions += get_close_matches(
+                symbol, alternatives, n=3 - len(suggestions), cutoff=0.75
+            )
+        return Result("not_found", suggestions=suggestions)
 
     page = trades.history(symbol, start=wire_start, end=wire_end, limit=1)
     watermark = page.meta.finalized_through if page.meta else None
@@ -198,7 +204,21 @@ def main(argv: Optional[list[str]] = None) -> int:
     if result.status == "not_found":
         print(f"{args.symbol} not found in the current {args.venue} catalog.")
         print("Delisted markets may be missing from the current catalog.")
+        if result.suggestions:
+            print(
+                "Listed symbols with a similar spelling: "
+                + ", ".join(result.suggestions)
+            )
         return 2
+
+    entry = result.instrument
+    assert entry is not None
+    if isinstance(entry, LighterInstrument):
+        catalog_info = f"market ID {entry.market_id}, status {entry.status}"
+    else:
+        leverage = f", max leverage {entry.max_leverage}x" if entry.max_leverage else ""
+        catalog_info = f"active: {entry.is_active}{leverage}"
+    listed = f"{label}: listed ({catalog_info})"
 
     print(f"Window: [{start.isoformat()}, {end.isoformat()})")
     watermark = result.finalized_through
@@ -207,29 +227,21 @@ def main(argv: Optional[list[str]] = None) -> int:
         print("The portion at or after the watermark was not checked.")
         if result.status == "no_trades":
             if start >= watermark:
-                print(
-                    f"{label}: listed, but none of the requested window is finalized."
-                )
+                print(f"{listed}, but none of the requested window is finalized.")
             else:
                 print(
-                    f"{label}: listed, but no trades recorded in the finalized portion "
+                    f"{listed}, but no trades recorded in the finalized portion "
                     f"[{start.isoformat()}, {watermark.isoformat()})."
                 )
             return 3
     if result.status == "no_trades":
         print(
-            f"{label}: listed, but no trades recorded between "
+            f"{listed}, but no trades recorded between "
             f"{start.isoformat()} and {end.isoformat()} (end excluded)."
         )
         return 3
 
-    entry = result.instrument
-    if isinstance(entry, LighterInstrument):
-        catalog_info = f"market ID {entry.market_id}, status {entry.status}"
-        print(f"{label}: verified ({catalog_info}).")
-    elif isinstance(entry, Instrument):
-        leverage = f", max leverage {entry.max_leverage}x" if entry.max_leverage else ""
-        print(f"{label}: verified (active: {entry.is_active}{leverage}).")
+    print(f"{label}: verified ({catalog_info}).")
     assert result.trade_timestamp is not None
     print(
         f"First trade returned: {result.trade_timestamp.isoformat()}, "
