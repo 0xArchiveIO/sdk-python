@@ -108,8 +108,8 @@ First served instant of each dataset, as `client.capabilities()` reports it (tim
 
 | Venue | Coverage | Notes |
 | --- | --- | --- |
-| Hyperliquid | Order book from 2023-04-15; trades from 2023-04-15 03:31; funding, open interest and price history from 2023-05-20 02:50; candles from 2025-03-22 12:00; liquidations from 2025-12-22; L4, order history and full-depth L2 from 2026-03-11 01:03 | Core perpetuals. |
-| Hyperliquid HIP-3 | Price history from 2025-10-13 12:12; trades from 2025-10-13 12:24; candles and liquidations from 2025-12-22; order book from 2026-02-16 16:57; funding and OI from 2026-02-16 17:03; L4, order history and full-depth L2 from 2026-03-11 01:03 | Builder perps; funding and OI update at roughly 10 seconds. |
+| Hyperliquid | Order book from 2023-04-15; trades from 2023-04-15 03:31; funding, open interest and price history from 2023-05-20 02:50; trade-built candles from 2025-03-22 12:00 (earlier `1d` and `4h` via REST); liquidations from 2025-12-22; L4 and order history from 2026-03-11 01:03; full-depth L2 via REST from 2026-04-01 and WebSocket replay from 2026-03-11 | Core perpetuals. |
+| Hyperliquid HIP-3 | Price history from 2025-10-13 12:12; trades from 2025-10-13 12:24; candles and liquidations from 2025-12-22; order book from 2026-02-16 16:57; funding and OI from 2026-02-16 17:03; L4 and order history from 2026-03-11 01:03; full-depth L2 via REST from 2026-04-01 and WebSocket replay from 2026-03-11 | Builder perps; funding and OI update at roughly 10 seconds. |
 | Hyperliquid HIP-4 | L4 and order history from 2026-05-02 07:47; trades and candles from 2026-05-02 08:00; order book, outcome-side OI and price history from 2026-05-02 16:51 | Outcome markets; OI updates at ~10s. No funding or liquidations. |
 | Hyperliquid Spot | Candles from 2025-03-22 10:50; trades from 2025-03-22 10:50:22; TWAP from 2026-05-05 13:05; order book from 2026-05-05 19:56; L4 from 2026-05-05 22:57 (PURR-USDC from 2026-03-11 01:03), with REST order history reaching back further | Dashed canonical symbols (`HYPE-USDC`, `PURR-USDC`); `client.spot.pairs.list()` lists the pairs. Candle intervals are 1m/5m/15m/30m/1h/4h/1d/1w with a 1,000-row page cap and numeric timestamp-string cursors; pass each `next_cursor` back unchanged. No funding/OI/liquidations. |
 | Lighter | Trades from 2025-01-17 08:43; candles from 2025-08-01; funding, OI and price history from 2025-08-25 15:28; order book from 2026-01-29 02:13; L3 from 2026-03-05 03:33; liquidations from 2026-06-10 | Exact starts vary by market. Maker/taker trade context; L3 caps at 250 orders per side; funding/OI update at ~10s. |
@@ -1023,7 +1023,9 @@ hip3_prices = await client.hyperliquid.hip3.aget_price_history("xyz:TSLA", start
 
 ### Candles (OHLCV)
 
-Get historical OHLCV candle data aggregated from trades. Core Hyperliquid, HIP-3, and Lighter candle pages accept up to 10,000 rows; HIP-4 and Hyperliquid Spot candle pages accept up to 1,000 rows. Candles are served from 2025-03-22 12:00 UTC on Hyperliquid core, 2025-12-22 on HIP-3, 2026-05-02 08:00 UTC on HIP-4, 2025-03-22 10:50 UTC on Hyperliquid Spot, 2025-08-01 on Lighter and 2026-06-26 20:10 UTC on Robinhood Chain. Candle pagination cursors are numeric timestamp strings returned as `next_cursor`; pass each one back unchanged.
+Get historical OHLCV candle data. Core Hyperliquid, HIP-3, and Lighter candle pages accept up to 10,000 rows; HIP-4 and Hyperliquid Spot candle pages accept up to 1,000 rows. On Hyperliquid core, trade-built candles at every interval and WebSocket replay start at 2025-03-22 12:00 UTC. REST also serves Hyperliquid's earlier `1d` bars from each coin's first traded day (BTC: 2023-02-26) and earlier `4h` bars (BTC: 2024-08-29).
+
+Candles start on 2025-12-22 on HIP-3, 2026-05-02 08:00 UTC on HIP-4, 2025-03-22 10:50 UTC on Hyperliquid Spot, 2025-08-01 on Lighter and 2026-06-26 20:10 UTC on Robinhood Chain. Candle pagination cursors are numeric timestamp strings returned as `next_cursor`; pass each one back unchanged.
 
 ```python
 # Get candle history (start is required)
@@ -1366,7 +1368,7 @@ history = await client.lighter.l3_orderbook.ahistory("BTC", start=..., end=...)
 
 ### L2 Orderbook (Full-Depth)
 
-Get L2 full-depth orderbook derived from L4 data. Available for Hyperliquid and HIP-3, from 2026-03-11 01:03 UTC.
+Get full-depth L2 derived from L4 on Hyperliquid core and HIP-3. REST history starts on 2026-04-01; WebSocket replay starts on 2026-03-11.
 
 ```python
 # L2 full-depth orderbook
