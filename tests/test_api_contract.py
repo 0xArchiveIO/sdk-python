@@ -110,6 +110,7 @@ SYNC_CALLS: list[Callable[[oxarchive.Client], Any]] = [
     lambda c: c.sec.filings.list(ticker="NVDA"),
     lambda c: c.sec.facts.history(ticker="NVDA", concept="NetIncomeLoss"),
     lambda c: c.sec.companies.list(q="NVDA"),
+    lambda c: c.sec.filings.documents("0001045810-26-000088"),
     lambda c: c.hyperliquid.hip3.filings.list(symbol="xyz:NVDA"),
 ]
 

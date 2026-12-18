@@ -57,8 +57,9 @@ class Client:
     across venues, and each venue's odds for an event, current or over a
     window).
 
-    SEC EDGAR: `client.sec` (filings with acceptance times to the second, XBRL
-    financial facts as known at any past time, and companies), and
+    SEC EDGAR: `client.sec` (filings with acceptance times to the second and
+    the text of their documents, XBRL financial facts as known at any past
+    time, and companies), and
     `client.hyperliquid.hip3.filings` (filings of companies with a HIP-3
     market, with each perp's reaction). Build and above.
 
@@ -187,9 +188,10 @@ class Client:
 
         # SEC EDGAR filings and XBRL financial facts (Build and above)
         self.sec = SecResource(self._http)
-        """SEC EDGAR filings (from 1980-01-02), XBRL financial facts as known
-        at any past time (from 2009-04-15), and companies with their
-        Hyperliquid markets. Build and above. Source: SEC EDGAR."""
+        """SEC EDGAR filings (from 1980-01-02) and the text of their documents
+        (from 1992-07-28), XBRL financial facts as known at any past time
+        (from 2009-04-15), and companies with their Hyperliquid markets. Build
+        and above. Source: SEC EDGAR."""
 
         # Webhooks (push delivery). Delivery needs a paid plan; the estimate
         # and dry-run previews are available on every plan.

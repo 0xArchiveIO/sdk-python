@@ -5908,3 +5908,132 @@ class SecCompany(BaseModel):
     markets: list[SecCompanyMarket] = Field(default_factory=list)
     """Its Hyperliquid markets, from 0xArchive's curated company map. Empty
     for a company with none."""
+
+
+SecDocumentFormat = Literal["text", "original"]
+"""How ``client.sec.filings.document()`` returns a document: ``"text"`` (its
+text with the markup taken out, the default) or ``"original"`` (the document
+as filed: its HTML, XML or plain text)."""
+
+SecDocumentMarkup = Literal["html", "xml", "text"]
+"""How a document is written, when its text is held."""
+
+SecTextOmitted = Literal["attachment", "xbrl", "data", "empty"]
+"""Why a document's text is not held: ``"attachment"`` (an image, PDF,
+spreadsheet or archive), ``"xbrl"`` (raw XBRL; the values are on
+``client.sec.facts``), ``"data"`` (asset-level data or a script) or
+``"empty"`` (an empty document)."""
+
+
+class SecDocument(BaseModel):
+    """One document of an SEC filing, from ``client.sec.filings.documents()``:
+    the filing itself, an exhibit or an attachment.
+
+    ``text_available`` says whether its text is held; when it is not,
+    ``text_omitted`` says why and ``url`` is SEC's own copy. Source: SEC EDGAR.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    accession: str
+    """The filing's accession number."""
+
+    seq: int
+    """The document's sequence number in the filing (1 is the filing itself).
+    Pass it to ``client.sec.filings.document()``."""
+
+    type: str
+    """The document type as filed: ``"8-K"``, ``"10-K"``, ``"EX-99.1"``,
+    ``"GRAPHIC"`` ..."""
+
+    filename: Optional[str] = None
+    """The document's file name; ``None`` for an old filing that names no
+    file."""
+
+    description: Optional[str] = None
+    """The filer's description of the document, when it gives one."""
+
+    markup: Optional[str] = None
+    """How the document is written, when its text is held: ``"html"``,
+    ``"xml"`` or ``"text"`` (see :data:`SecDocumentMarkup`)."""
+
+    size: int
+    """Bytes of the document as filed (an attachment's encoded size)."""
+
+    text_available: bool
+    """Whether its text is held."""
+
+    text_length: int
+    """Characters of its text (0 when not held)."""
+
+    original_length: int
+    """Characters of the document as filed (0 when not held)."""
+
+    text_truncated: bool
+    """``True`` when the document was longer than 64 MB as filed and its text
+    stops there."""
+
+    text_omitted: Optional[str] = None
+    """Why the text is not held (see :data:`SecTextOmitted`); ``None`` when
+    it is held."""
+
+    url: str
+    """SEC's copy of the document on sec.gov (the full submission for an old
+    filing that names no file)."""
+
+
+class SecDocumentText(BaseModel):
+    """One page of a document's text, from ``client.sec.filings.document()``.
+
+    ``text`` holds up to ``limit`` characters starting at ``offset``; the
+    whole text is ``text_length`` characters. While the page's ``has_more``
+    is ``True``, pass its ``next_cursor`` back as ``cursor`` for the rest, or
+    let ``client.sec.filings.document_text()`` join every page. Source: SEC
+    EDGAR.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    accession: str
+    """The filing's accession number."""
+
+    seq: int
+    """The document's sequence number in the filing."""
+
+    type: str
+    """The document type as filed."""
+
+    filename: Optional[str] = None
+    """The document's file name; ``None`` for an old filing that names no
+    file."""
+
+    description: Optional[str] = None
+    """The filer's description of the document, when it gives one."""
+
+    markup: str
+    """How the document is written: ``"html"``, ``"xml"`` or ``"text"``."""
+
+    format: str
+    """``"text"`` (the markup taken out) or ``"original"`` (as filed); see
+    :data:`SecDocumentFormat`."""
+
+    text: str
+    """This page of the text (``format="text"``) or of the document as filed
+    (``format="original"``)."""
+
+    offset: int
+    """Characters of the text before this page."""
+
+    length: int
+    """Characters in this page."""
+
+    text_length: int
+    """Characters in the whole text, or in the whole document as filed with
+    ``format="original"``."""
+
+    text_truncated: bool
+    """``True`` when the document was longer than 64 MB as filed and its text
+    stops there."""
+
+    url: str
+    """SEC's copy of the document on sec.gov."""
