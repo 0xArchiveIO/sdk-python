@@ -861,5 +861,5 @@ def test_sdk_intervals_match_the_capability_rows() -> None:
             assert row["page_limit"] == USDC_FLOWS_MAX_LIMIT
 
 
-def test_version_is_1_20_1() -> None:
-    assert oxarchive.__version__ == "1.20.1"
+def test_version_is_1_21_0() -> None:
+    assert oxarchive.__version__ == "1.21.0"
