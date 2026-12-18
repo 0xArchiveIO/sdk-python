@@ -25,13 +25,13 @@ SEC_FILINGS_DEFAULT_LIMIT = 50
 """Filings per page when ``limit`` is omitted."""
 
 SEC_FILINGS_MAX_LIMIT = 200
-"""Largest page the filings lists serve; a larger ``limit`` is served as 200."""
+"""Largest page the filings lists accept (``limit`` 1 to 200)."""
 
 SEC_COMPANIES_DEFAULT_LIMIT = 20
 """Companies returned when ``limit`` is omitted."""
 
 SEC_COMPANIES_MAX_LIMIT = 100
-"""Most companies one call returns; a larger ``limit`` is served as 100."""
+"""Most companies one call returns (``limit`` 1 to 100)."""
 
 SEC_FACTS_MAX_REPORTS = 20_000
 """Most reports one facts call reads. More is refused with
@@ -57,9 +57,11 @@ def _csv(name: str, value: ListArg) -> Optional[str]:
     return ",".join(parts) if parts else None
 
 
-def _limit(limit: Optional[int]) -> Optional[int]:
-    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 1):
-        raise ValueError("limit must be a positive integer")
+def _limit(limit: Optional[int], largest: int) -> Optional[int]:
+    if limit is not None and (
+        isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= largest
+    ):
+        raise ValueError(f"limit must be between 1 and {largest}")
     return limit
 
 
@@ -111,7 +113,7 @@ def _filings_params(
         "start": to_unix_ms(start, "start"),
         "end": to_unix_ms(end, "end"),
         "cursor": cursor,
-        "limit": _limit(limit),
+        "limit": _limit(limit, SEC_FILINGS_MAX_LIMIT),
     }
 
 
@@ -179,8 +181,7 @@ class SecFilingsResource:
             end: Latest acceptance time (default: now).
             cursor: The previous page's ``next_cursor``, passed back
                 unchanged with the same arguments.
-            limit: Filings per page (default 50, at most 200; larger is
-                served as 200).
+            limit: Filings per page, 1 to 200 (default 50).
 
         Raises:
             PlanRequiredError: The key's plan does not include SEC filings.
@@ -387,7 +388,7 @@ class SecCompaniesResource:
     def _params(q: Optional[str], limit: Optional[int]) -> Params:
         return {
             "q": q.strip() if isinstance(q, str) and q.strip() else None,
-            "limit": _limit(limit),
+            "limit": _limit(limit, SEC_COMPANIES_MAX_LIMIT),
         }
 
     def list(self, *, q: Optional[str] = None, limit: Optional[int] = None) -> List[SecCompany]:
@@ -397,8 +398,7 @@ class SecCompaniesResource:
             q: A CIK, a ticker or part of a company name (at most 100
                 characters). Without it, the companies that have a
                 Hyperliquid market.
-            limit: Companies to return (default 20, at most 100; larger is
-                served as 100).
+            limit: Companies to return, 1 to 100 (default 20).
         """
         data = self._http.get(self._path, params=self._params(q, limit))
         return [SecCompany.model_validate(item) for item in data.get("data") or []]
@@ -488,7 +488,7 @@ class Hip3FilingsResource:
             "start": to_unix_ms(start, "start"),
             "end": to_unix_ms(end, "end"),
             "cursor": cursor,
-            "limit": _limit(limit),
+            "limit": _limit(limit, SEC_FILINGS_MAX_LIMIT),
         }
 
     def _fetch(self, params: Params) -> CursorResponse[List[Any]]:
@@ -528,7 +528,7 @@ class Hip3FilingsResource:
             end: Latest acceptance time (default: now).
             cursor: The previous page's ``next_cursor``, passed back
                 unchanged with the same arguments.
-            limit: Filings per page (default 50, at most 200).
+            limit: Filings per page, 1 to 200 (default 50).
 
         Raises:
             PlanRequiredError: The key's plan does not include SEC filings.

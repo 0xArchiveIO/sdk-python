@@ -49,8 +49,9 @@ second and `observed_at` when 0xArchive first held the filing, each with its
 `*_ms` twin and `None` where unknown. A reaction price is `None`, never 0,
 where the book had no mid within 15 minutes before the point or the point has
 not passed. `form` and `items` take one value or a list; more than one of
-`cik`, `ticker` and `market`, a `limit` below 1 and a malformed accession
-number raise `ValueError` before sending. An unknown ticker, a market that is
+`cik`, `ticker` and `market`, a `limit` outside 1 to 200 (1 to 100 on
+`companies.list()`) and a malformed accession number raise `ValueError`
+before sending. An unknown ticker, a market that is
 not a company (`xyz:CL` is crude oil) and a filing that is not held raise
 `not_found`. Included with the Build, Pro, Scale and Enterprise plans (a Free
 key raises `PlanRequiredError`); each call costs 1 credit.

@@ -321,8 +321,16 @@ def test_filings_list_takes_one_company_filter_only() -> None:
 
     with pytest.raises(ValueError, match="one of cik, ticker and market"):
         client.sec.filings.list(cik=1045810, ticker="NVDA")
-    with pytest.raises(ValueError, match="limit"):
+    with pytest.raises(ValueError, match="limit must be between 1 and 200"):
         client.sec.filings.list(limit=0)
+    with pytest.raises(ValueError, match="limit must be between 1 and 200"):
+        client.sec.filings.list(limit=SEC_FILINGS_MAX_LIMIT + 1)
+    with pytest.raises(ValueError, match="limit must be between 1 and 200"):
+        client.sec.filings.iterate(limit=True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="limit must be between 1 and 200"):
+        client.hyperliquid.hip3.filings.list(limit=201)
+    with pytest.raises(ValueError, match="limit must be between 1 and 100"):
+        client.sec.companies.list(limit=SEC_COMPANIES_MAX_LIMIT + 1)
     with pytest.raises(ValueError, match="form"):
         client.sec.filings.list(form=["8-K", 10])  # type: ignore[list-item]
 
@@ -659,6 +667,16 @@ def test_hip3_filings_iterate_follows_the_cursor() -> None:
 # ---------------------------------------------------------------------------
 # Constants and exports
 # ---------------------------------------------------------------------------
+
+
+def test_the_largest_limits_are_sent_unchanged() -> None:
+    client, api = mock_client(lambda p, q: _page([]))
+
+    client.sec.filings.list(limit=SEC_FILINGS_MAX_LIMIT)
+    client.hyperliquid.hip3.filings.list(limit=SEC_FILINGS_MAX_LIMIT)
+    client.sec.companies.list(limit=SEC_COMPANIES_MAX_LIMIT)
+
+    assert [q["limit"] for _, q in api.calls] == ["200", "200", "100"]
 
 
 def test_limits_match_the_api() -> None:
