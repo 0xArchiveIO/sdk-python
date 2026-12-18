@@ -1,0 +1,686 @@
+"""SEC EDGAR filings (client.sec, client.hyperliquid.hip3.filings).
+
+Every call goes through the real ``Client`` into a mocked transport, so the
+tests check the exact path and query the SDK sends as well as how it parses
+the answer. The response bodies are shaped like the API's JSON for these
+routes (version 2026-10-01), field for field. The filings are SEC's own
+records (NVIDIA's earnings 8-K for its third quarter of fiscal 2027, and its
+10-Qs of 2016, whose second restated the first quarter's net income); the
+HIP-3 reaction is xyz:NVDA's order book mid at each point.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import date, datetime, timezone
+from typing import Any, Optional
+
+import httpx
+import pytest
+from _mock_api import envelope, mock_client
+
+import oxarchive
+from oxarchive import (
+    CursorResponse,
+    Hip3Filing,
+    OxArchiveError,
+    PlanRequiredError,
+    ResponseMeta,
+    SecCompany,
+    SecFact,
+    SecFiling,
+    SecReaction,
+)
+from oxarchive.resources.sec import (
+    SEC_COMPANIES_MAX_LIMIT,
+    SEC_FACTS_MAX_REPORTS,
+    SEC_FILINGS_DEFAULT_LIMIT,
+    SEC_FILINGS_MAX_LIMIT,
+)
+
+
+def utc(text: str) -> datetime:
+    return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(timezone.utc)
+
+
+def ms(text: str) -> int:
+    return int(utc(text).timestamp() * 1000)
+
+
+def _page(data: list[Any], next_cursor: Optional[str] = None, **meta: Any) -> dict[str, Any]:
+    body = envelope(data, next_cursor=next_cursor, **meta)
+    body["meta"]["has_more"] = next_cursor is not None
+    return body
+
+
+def _error(status: int, error_code: str, error: str, **extra: Any) -> httpx.Response:
+    body = {
+        "success": False,
+        "code": status,
+        "error_code": error_code,
+        "error": error,
+        "request_id": "req-err",
+        **extra,
+    }
+    return httpx.Response(status, json=body)
+
+
+def _refuse(path: str, query: dict[str, str]) -> Any:
+    raise AssertionError(f"no request expected, got {path} {query}")
+
+
+ARCHIVE = "https://www.sec.gov/Archives/edgar/data"
+ACCEPTED = "2026-11-17T21:20:51.000Z"
+ACCEPTED_MS = 1_794_950_451_000
+
+# ---------------------------------------------------------------------------
+# Response bodies
+# ---------------------------------------------------------------------------
+
+EARNINGS_8K: dict[str, Any] = {
+    "accession": "0001045810-26-000088",
+    "form": "8-K",
+    "items": [
+        {"code": "2.02", "title": "Results of Operations and Financial Condition"},
+        {"code": "9.01", "title": "Financial Statements and Exhibits"},
+    ],
+    "accepted_at": ACCEPTED,
+    "accepted_at_ms": ACCEPTED_MS,
+    "filed_date": "2026-11-17",
+    "period_of_report": "2026-11-17",
+    "observed_at": ACCEPTED,
+    "observed_at_ms": ACCEPTED_MS,
+    "companies": [{"cik": 1045810, "name": "NVIDIA CORP"}],
+    "primary_document": "nvda-20261117.htm",
+    "size_bytes": 1062246,
+    "is_xbrl": True,
+    "is_inline_xbrl": True,
+    "url": f"{ARCHIVE}/1045810/000104581026000088/nvda-20261117.htm",
+    "index_url": f"{ARCHIVE}/1045810/000104581026000088/0001045810-26-000088-index.htm",
+}
+
+# An insider's Form 3: two filers, no items, a null XBRL flag and no observed_at.
+FORM_3: dict[str, Any] = {
+    "accession": "0001197649-26-000015",
+    "form": "3",
+    "items": [],
+    "accepted_at": "2026-12-03T01:50:05.000Z",
+    "accepted_at_ms": 1_796_262_605_000,
+    "filed_date": "2026-12-02",
+    "period_of_report": "2026-11-22",
+    "observed_at": None,
+    "observed_at_ms": None,
+    "companies": [
+        {"cik": 1045810, "name": "NVIDIA CORP"},
+        {"cik": 1197649, "name": "HUANG JEN HSUN"},
+    ],
+    "primary_document": "xslF345X06/wk-form3_1796262602.xml",
+    "size_bytes": 19863,
+    "is_xbrl": False,
+    "is_inline_xbrl": None,
+    "url": f"{ARCHIVE}/1045810/000119764926000015/xslF345X06/wk-form3_1796262602.xml",
+    "index_url": f"{ARCHIVE}/1045810/000119764926000015/0001197649-26-000015-index.htm",
+}
+
+# A filing seen live before the nightly refresh completes it: no document yet.
+LIVE_8K: dict[str, Any] = {
+    "accession": "0001193125-26-491101",
+    "form": "8-K",
+    "items": [
+        {"code": "8.01", "title": "Other Events"},
+        {"code": "9.01", "title": "Financial Statements and Exhibits"},
+    ],
+    "accepted_at": "2026-12-08T22:02:47.000Z",
+    "accepted_at_ms": 1_796_767_367_000,
+    "filed_date": "2026-12-08",
+    "period_of_report": "2026-12-07",
+    "observed_at": "2026-12-08T22:03:04.000Z",
+    "observed_at_ms": 1_796_767_384_000,
+    "companies": [{"cik": 853816, "name": "LANDSTAR SYSTEM INC"}],
+    "primary_document": None,
+    "size_bytes": None,
+    "is_xbrl": None,
+    "is_inline_xbrl": None,
+    "url": None,
+    "index_url": f"{ARCHIVE}/853816/000119312526491101/0001193125-26-491101-index.htm",
+}
+
+
+def _point(
+    at: str,
+    mid: Optional[float],
+    book: Optional[str],
+    move: Optional[float] = None,
+    with_move: bool = True,
+) -> dict[str, Any]:
+    p: dict[str, Any] = {
+        "time": at,
+        "time_ms": ms(at),
+        "mid": mid,
+        "book_time": book,
+        "book_time_ms": ms(book) if book else None,
+    }
+    if with_move:
+        p["move_pct"] = move
+    return p
+
+
+REACTION_FINAL: dict[str, Any] = {
+    "status": "final",
+    "at": _point(ACCEPTED, 160.36, ACCEPTED, with_move=False),
+    "5m": _point("2026-11-17T21:25:51.000Z", 158.785, "2026-11-17T21:25:51.000Z", -0.98),
+    "1h": _point("2026-11-17T22:20:51.000Z", 157.97, "2026-11-17T22:20:51.000Z", -1.49),
+    "24h": _point("2026-11-18T21:20:51.000Z", 151.455, "2026-11-18T21:20:51.000Z", -5.55),
+    "next_open": _point("2026-11-18T14:30:00.000Z", 159.215, "2026-11-18T14:30:00.000Z", -0.71),
+    "measured_at": "2026-11-18T21:21:53.000Z",
+}
+
+# Measured an hour in: the later points have not passed, so their mids are null, never 0.
+REACTION_MEASURING: dict[str, Any] = {
+    "status": "measuring",
+    "at": _point(ACCEPTED, 160.36, ACCEPTED, with_move=False),
+    "5m": _point("2026-11-17T21:25:51.000Z", 158.785, "2026-11-17T21:25:51.000Z", -0.98),
+    "1h": _point("2026-11-17T22:20:51.000Z", 157.97, "2026-11-17T22:20:51.000Z", -1.49),
+    "24h": _point("2026-11-18T21:20:51.000Z", None, None, None),
+    "next_open": _point("2026-11-18T14:30:00.000Z", None, None, None),
+    "measured_at": "2026-11-17T22:21:52.000Z",
+}
+
+HIP3_8K = {
+    **EARNINGS_8K,
+    "markets": [{"symbol": "xyz:NVDA", "cik": 1045810, "reaction": REACTION_FINAL}],
+}
+
+NVDA_COMPANY: dict[str, Any] = {
+    "cik": 1045810,
+    "name": "NVIDIA CORP",
+    "tickers": ["NVDA"],
+    "exchanges": ["Nasdaq"],
+    "entity_type": "operating",
+    "sic": "3674",
+    "sic_description": "Semiconductors & Related Devices",
+    "former_names": ["NVIDIA CORP/DE", "NVIDIA CORP/CA"],
+    "markets": [{"venue": "hip3", "symbol": "cash:NVDA"}, {"venue": "hip3", "symbol": "xyz:NVDA"}],
+}
+
+# NVIDIA's net income for the quarter ended 2016-05-01, first reported in the
+# 10-Q of 2016-05-25, restated in the 10-Q of 2016-11-22.
+FIRST_REPORT: dict[str, Any] = {
+    "taxonomy": "us-gaap",
+    "concept": "NetIncomeLoss",
+    "unit": "USD",
+    "period_start": "2016-02-01",
+    "period_end": "2016-05-01",
+    "value": 196000000,
+    "accession": "0001045810-16-000275",
+    "form": "10-Q",
+    "fy": 2017,
+    "fp": "Q1",
+    "filed_date": "2016-05-25",
+    "frame": None,
+    "accepted_at": "2016-05-25T20:55:13.000Z",
+    "accepted_at_ms": 1_464_209_713_000,
+    "reports": 1,
+    "first_value": 196000000,
+    "first_accession": "0001045810-16-000275",
+}
+
+RESTATED: dict[str, Any] = {
+    **FIRST_REPORT,
+    "value": 208000000,
+    "accession": "0001045810-16-000353",
+    "fp": "Q3",
+    "filed_date": "2016-11-22",
+    "accepted_at": "2016-11-22T21:29:33.000Z",
+    "accepted_at_ms": 1_479_850_173_000,
+    "reports": 2,
+}
+
+FORBIDDEN = _error(
+    403,
+    "forbidden",
+    "SEC filings are included with the Build, Pro, Scale and Enterprise plans. Upgrade at https://0xarchive.io/pricing.",
+    datatype="sec_filings",
+    required_plans=["build", "pro", "scale", "enterprise"],
+    upgrade_url="https://0xarchive.io/pricing",
+)
+
+
+# ---------------------------------------------------------------------------
+# client.sec.filings
+# ---------------------------------------------------------------------------
+
+
+def test_filings_list_sends_the_filters_and_parses_every_field() -> None:
+    client, api = mock_client(lambda p, q: _page([EARNINGS_8K, FORM_3, LIVE_8K], next_cursor=None))
+
+    page = client.sec.filings.list(
+        ticker="NVDA",
+        form=["8-K", "10-Q"],
+        items="2.02, 9.01",
+        start="2026-11-01T00:00:00Z",
+        end=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        limit=3,
+    )
+
+    assert api.calls == [
+        (
+            "/v1/sec/filings",
+            {
+                "ticker": "NVDA",
+                "form": "8-K,10-Q",
+                "items": "2.02,9.01",
+                "start": str(ms("2026-11-01T00:00:00Z")),
+                "end": str(ms("2026-12-01T00:00:00Z")),
+                "limit": "3",
+            },
+        )
+    ]
+    assert isinstance(page, CursorResponse)
+    assert page.has_more is False and page.next_cursor is None
+    filing = page.data[0]
+    assert isinstance(filing, SecFiling)
+    assert filing.accession == "0001045810-26-000088"
+    assert [(i.code, i.title) for i in filing.items] == [
+        ("2.02", "Results of Operations and Financial Condition"),
+        ("9.01", "Financial Statements and Exhibits"),
+    ]
+    assert filing.accepted_at == utc(ACCEPTED) and filing.accepted_at_ms == ACCEPTED_MS
+    assert filing.observed_at == filing.accepted_at
+    assert filing.filed_date == date(2026, 11, 17) and filing.period_of_report == date(2026, 11, 17)
+    assert [(c.cik, c.name) for c in filing.companies] == [(1045810, "NVIDIA CORP")]
+    assert filing.is_xbrl is True and filing.is_inline_xbrl is True
+    assert filing.url == f"{ARCHIVE}/1045810/000104581026000088/nvda-20261117.htm"
+
+    form3 = page.data[1]
+    assert form3.items == [] and len(form3.companies) == 2
+    assert form3.observed_at is None and form3.observed_at_ms is None
+    assert form3.is_xbrl is False and form3.is_inline_xbrl is None
+
+    live = page.data[2]
+    assert live.primary_document is None and live.url is None and live.size_bytes is None
+    assert live.observed_at_ms - live.accepted_at_ms == 17_000
+
+
+def test_filings_list_by_cik_and_by_market() -> None:
+    client, api = mock_client(lambda p, q: _page([]))
+
+    client.sec.filings.list(cik=1045810)
+    client.sec.filings.list(cik="0001045810")
+    client.sec.filings.list(market="xyz:NVDA")
+
+    assert [q for _, q in api.calls] == [
+        {"cik": "1045810"},
+        {"cik": "0001045810"},
+        {"market": "xyz:NVDA"},
+    ]
+
+
+def test_filings_list_takes_one_company_filter_only() -> None:
+    client, _ = mock_client(_refuse)
+
+    with pytest.raises(ValueError, match="one of cik, ticker and market"):
+        client.sec.filings.list(cik=1045810, ticker="NVDA")
+    with pytest.raises(ValueError, match="limit"):
+        client.sec.filings.list(limit=0)
+    with pytest.raises(ValueError, match="form"):
+        client.sec.filings.list(form=["8-K", 10])  # type: ignore[list-item]
+
+
+def test_filings_pages_follow_the_cursor_with_the_same_window() -> None:
+    cursor = f"{ACCEPTED_MS}_0001045810-26-000088"
+    pages = {
+        None: _page([LIVE_8K, EARNINGS_8K], next_cursor=cursor),
+        cursor: _page([FORM_3]),
+    }
+    client, api = mock_client(lambda p, q: pages[q.get("cursor")])
+
+    first = client.sec.filings.list(cik=1045810, limit=2)
+    assert first.has_more is True and first.next_cursor == cursor
+
+    walked = list(client.sec.filings.iterate(cik=1045810, limit=2))
+
+    assert [f.accession for f in walked] == [
+        "0001193125-26-491101",
+        "0001045810-26-000088",
+        "0001197649-26-000015",
+    ]
+    # The iterator fixes end before the first request and sends it on every page.
+    walk = api.calls[1:]
+    assert len(walk) == 2
+    assert walk[0][1]["end"] == walk[1][1]["end"]
+    assert "cursor" not in walk[0][1] and walk[1][1]["cursor"] == cursor
+
+
+def test_filings_get_and_its_response_meta() -> None:
+    client, api = mock_client(lambda p, q: envelope(EARNINGS_8K))
+
+    filing = client.sec.filings.get(" 0001045810-26-000088 ")
+
+    assert api.calls == [("/v1/sec/filings/0001045810-26-000088", {})]
+    assert isinstance(filing.response_meta, ResponseMeta)
+    assert filing.response_meta.request_id == "req-test"
+    assert filing.index_url.endswith("0001045810-26-000088-index.htm")
+
+
+def test_filings_get_refuses_what_is_not_an_accession_number() -> None:
+    client, _ = mock_client(_refuse)
+
+    for bad in ["", "0001045810-26-00008", "../facts", "0001045810_26_000088"]:
+        with pytest.raises(ValueError, match="accession"):
+            client.sec.filings.get(bad)
+
+
+def test_a_filing_that_is_not_held_is_not_found() -> None:
+    client, _ = mock_client(
+        lambda p, q: _error(404, "not_found", "No filing 0001045810-26-999999 is held.")
+    )
+
+    with pytest.raises(OxArchiveError) as e:
+        client.sec.filings.get("0001045810-26-999999")
+
+    assert e.value.error_code == "not_found" and e.value.status == 404
+
+
+def test_a_market_that_is_not_a_company_is_not_found() -> None:
+    message = (
+        "xyz:CL is not a company that files with the SEC (commodities, indexes, currencies, "
+        "crypto and ETFs are not; GET /v1/sec/companies lists the markets that are)."
+    )
+    client, _ = mock_client(lambda p, q: _error(404, "not_found", message, param="market"))
+
+    with pytest.raises(OxArchiveError) as e:
+        client.sec.filings.list(market="xyz:CL")
+
+    assert e.value.error_code == "not_found" and e.value.param == "market"
+
+
+def test_a_free_key_is_refused_with_plan_required() -> None:
+    client, _ = mock_client(lambda p, q: FORBIDDEN)
+
+    with pytest.raises(PlanRequiredError) as e:
+        client.sec.filings.list()
+
+    assert e.value.datatype == "sec_filings"
+    assert e.value.required_plans == ["build", "pro", "scale", "enterprise"]
+
+
+def test_a_malformed_cursor_is_invalid_cursor() -> None:
+    client, _ = mock_client(
+        lambda p, q: _error(
+            400,
+            "invalid_cursor",
+            "Invalid cursor. Pass back meta.next_cursor from the previous page unchanged.",
+            param="cursor",
+        )
+    )
+
+    with pytest.raises(OxArchiveError) as e:
+        client.sec.filings.list(cursor="x")
+
+    assert e.value.error_code == "invalid_cursor" and e.value.param == "cursor"
+
+
+def test_async_filings() -> None:
+    client, api = mock_client(
+        lambda p, q: envelope(EARNINGS_8K) if p.endswith("-000088") else _page([EARNINGS_8K])
+    )
+
+    async def run() -> tuple[Any, Any, list[Any]]:
+        page = await client.sec.filings.alist(ticker="NVDA")
+        one = await client.sec.filings.aget("0001045810-26-000088")
+        walked = [f async for f in client.sec.filings.aiterate(ticker="NVDA")]
+        return page, one, walked
+
+    page, one, walked = asyncio.run(run())
+
+    assert page.data[0].accession == one.accession == walked[0].accession
+    assert api.calls[1][0] == "/v1/sec/filings/0001045810-26-000088"
+
+
+# ---------------------------------------------------------------------------
+# client.sec.facts
+# ---------------------------------------------------------------------------
+
+
+def test_facts_as_of_before_the_restatement_is_the_first_report() -> None:
+    as_of = "2016-11-22T21:00:00.000Z"
+    client, api = mock_client(lambda p, q: envelope([FIRST_REPORT], as_of=as_of))
+
+    facts = client.sec.facts.history(
+        ticker="NVDA",
+        concept="us-gaap:NetIncomeLoss",
+        unit="USD",
+        start="2016-04-01",
+        end="2016-05-31",
+        as_of=as_of,
+    )
+
+    assert api.calls == [
+        (
+            "/v1/sec/facts",
+            {
+                "ticker": "NVDA",
+                "concept": "us-gaap:NetIncomeLoss",
+                "unit": "USD",
+                "start": str(ms("2016-04-01T00:00:00Z")),
+                "end": str(ms("2016-05-31T00:00:00Z")),
+                "as_of": str(ms(as_of)),
+            },
+        )
+    ]
+    assert facts.next_cursor is None and facts.has_more is False
+    assert facts.meta is not None and facts.meta.as_of == utc(as_of)
+    fact = facts.data[0]
+    assert isinstance(fact, SecFact)
+    assert (fact.value, fact.accession, fact.reports) == (196000000, "0001045810-16-000275", 1)
+    assert fact.period_start == date(2016, 2, 1) and fact.period_end == date(2016, 5, 1)
+    assert fact.frame is None and fact.fy == 2017 and fact.fp == "Q1"
+
+
+def test_facts_after_the_restatement_show_the_first_value() -> None:
+    client, _ = mock_client(lambda p, q: envelope([RESTATED], as_of="2016-11-23T00:00:00.000Z"))
+
+    fact = client.sec.facts.history(
+        cik=1045810, concept="NetIncomeLoss", as_of=ms("2016-11-23T00:00:00Z")
+    ).data[0]
+
+    assert fact.value == 208000000 and fact.accession == "0001045810-16-000353"
+    assert fact.first_value == 196000000 and fact.first_accession == "0001045810-16-000275"
+    assert fact.reports == 2
+    assert fact.accepted_at == utc("2016-11-22T21:29:33Z")
+
+
+def test_facts_need_a_company_and_a_concept_and_take_no_market() -> None:
+    client, _ = mock_client(_refuse)
+
+    with pytest.raises(ValueError, match="cik or ticker"):
+        client.sec.facts.history(concept="Revenues")
+    with pytest.raises(ValueError, match="concept"):
+        client.sec.facts.history(ticker="NVDA", concept=" ")
+    with pytest.raises(ValueError, match="one of"):
+        client.sec.facts.history(cik=1045810, ticker="NVDA", concept="Revenues")
+    with pytest.raises(TypeError):
+        client.sec.facts.history(market="xyz:NVDA", concept="Revenues")  # type: ignore[call-arg]
+
+
+def test_facts_over_the_report_cap_are_refused() -> None:
+    client, _ = mock_client(
+        lambda p, q: _error(
+            400,
+            "invalid_parameter",
+            "More reports than one call returns: pass unit, or narrow start and end.",
+            param="start",
+        )
+    )
+
+    with pytest.raises(OxArchiveError) as e:
+        client.sec.facts.history(ticker="NVDA", concept="Revenues")
+
+    assert e.value.error_code == "invalid_parameter" and e.value.param == "start"
+    assert SEC_FACTS_MAX_REPORTS == 20_000
+
+
+def test_async_facts() -> None:
+    client, _ = mock_client(lambda p, q: envelope([RESTATED]))
+
+    facts = asyncio.run(client.sec.facts.ahistory(ticker="NVDA", concept="NetIncomeLoss"))
+
+    assert facts.data[0].value == 208000000
+
+
+# ---------------------------------------------------------------------------
+# client.sec.companies
+# ---------------------------------------------------------------------------
+
+
+def test_companies_list() -> None:
+    client, api = mock_client(lambda p, q: envelope([NVDA_COMPANY]))
+
+    companies = client.sec.companies.list(q="nvidia", limit=5)
+    mapped = client.sec.companies.list()
+
+    assert api.calls == [
+        ("/v1/sec/companies", {"q": "nvidia", "limit": "5"}),
+        ("/v1/sec/companies", {}),
+    ]
+    company = companies[0]
+    assert isinstance(company, SecCompany)
+    assert (company.cik, company.tickers, company.sic) == (1045810, ["NVDA"], "3674")
+    assert [m.symbol for m in company.markets] == ["cash:NVDA", "xyz:NVDA"]
+    assert mapped[0].former_names == ["NVIDIA CORP/DE", "NVIDIA CORP/CA"]
+
+
+def test_async_companies() -> None:
+    client, _ = mock_client(lambda p, q: envelope([NVDA_COMPANY]))
+
+    companies = asyncio.run(client.sec.companies.alist(q="NVDA"))
+
+    assert companies[0].name == "NVIDIA CORP"
+
+
+# ---------------------------------------------------------------------------
+# client.hyperliquid.hip3.filings
+# ---------------------------------------------------------------------------
+
+
+def test_hip3_filings_carry_each_markets_reaction() -> None:
+    client, api = mock_client(lambda p, q: _page([HIP3_8K], symbol="xyz:NVDA", venue="hip3"))
+
+    page = client.hyperliquid.hip3.filings.list(
+        symbol="xyz:NVDA", items="2.02", start="2026-11-01", end="2026-12-01"
+    )
+
+    assert api.calls == [
+        (
+            "/v1/hyperliquid/hip3/filings",
+            {
+                "symbol": "xyz:NVDA",
+                "items": "2.02",
+                "start": str(ms("2026-11-01T00:00:00Z")),
+                "end": str(ms("2026-12-01T00:00:00Z")),
+            },
+        )
+    ]
+    assert page.meta is not None and (page.meta.symbol, page.meta.venue) == ("xyz:NVDA", "hip3")
+    filing = page.data[0]
+    assert isinstance(filing, Hip3Filing) and isinstance(filing, SecFiling)
+    market = filing.markets[0]
+    assert (market.symbol, market.cik) == ("xyz:NVDA", 1045810)
+    r = market.reaction
+    assert isinstance(r, SecReaction) and r.status == "final"
+    assert r.at.mid == 160.36 and r.at.move_pct is None
+    assert (r.after_5m.mid, r.after_5m.move_pct) == (158.785, -0.98)
+    assert (r.after_1h.mid, r.after_1h.move_pct) == (157.97, -1.49)
+    assert (r.after_24h.mid, r.after_24h.move_pct) == (151.455, -5.55)
+    assert r.next_open.time == utc("2026-11-18T14:30:00Z") and r.next_open.move_pct == -0.71
+    # The API's keys come back with by_alias.
+    dumped = r.model_dump(by_alias=True)
+    assert set(dumped) >= {"status", "at", "5m", "1h", "24h", "next_open", "measured_at"}
+
+
+def test_hip3_reaction_points_not_passed_are_null_never_zero() -> None:
+    unmeasured = {
+        **EARNINGS_8K,
+        "markets": [{"symbol": "cash:NVDA", "cik": 1045810, "reaction": None}],
+    }
+    measuring = {
+        **EARNINGS_8K,
+        "markets": [{"symbol": "xyz:NVDA", "cik": 1045810, "reaction": REACTION_MEASURING}],
+    }
+    client, _ = mock_client(lambda p, q: _page([measuring, unmeasured]))
+
+    page = client.hyperliquid.hip3.filings.list()
+
+    r = page.data[0].markets[0].reaction
+    assert r is not None and r.status == "measuring"
+    assert (
+        r.after_24h.mid is None and r.after_24h.move_pct is None and r.after_24h.book_time is None
+    )
+    assert r.after_24h.time == utc("2026-11-18T21:20:51Z")
+    assert page.data[1].markets[0].reaction is None
+
+
+def test_hip3_filings_before_the_first_order_book_say_where_coverage_starts() -> None:
+    notice = (
+        "HIP-3 filings start with the HIP-3 order books; earlier filings of these companies "
+        "are at /v1/sec/filings."
+    )
+    client, _ = mock_client(
+        lambda p, q: _page([], coverage_from="2026-02-16T16:57:00.000Z", notice=notice)
+    )
+
+    page = client.hyperliquid.hip3.filings.list(start="2026-01-01", end="2026-02-01")
+
+    assert page.data == []
+    assert page.meta is not None and page.meta.coverage_from == utc("2026-02-16T16:57:00Z")
+    assert page.meta.notice == notice
+
+
+def test_hip3_filings_iterate_follows_the_cursor() -> None:
+    cursor = f"{ACCEPTED_MS}_0001045810-26-000088"
+    pages = {None: _page([HIP3_8K], next_cursor=cursor), cursor: _page([])}
+    client, api = mock_client(lambda p, q: pages[q.get("cursor")])
+
+    walked = list(client.hyperliquid.hip3.filings.iterate(symbol="xyz:NVDA"))
+
+    assert [f.accession for f in walked] == ["0001045810-26-000088"]
+    assert len(api.calls) == 2 and api.calls[0][1]["end"] == api.calls[1][1]["end"]
+
+    async def run() -> list[Any]:
+        return [f async for f in client.hyperliquid.hip3.filings.aiterate(symbol="xyz:NVDA")]
+
+    assert [f.accession for f in asyncio.run(run())] == ["0001045810-26-000088"]
+    assert (
+        asyncio.run(client.hyperliquid.hip3.filings.alist()).data[0].markets[0].symbol == "xyz:NVDA"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Constants and exports
+# ---------------------------------------------------------------------------
+
+
+def test_limits_match_the_api() -> None:
+    assert (SEC_FILINGS_DEFAULT_LIMIT, SEC_FILINGS_MAX_LIMIT, SEC_COMPANIES_MAX_LIMIT) == (
+        50,
+        200,
+        100,
+    )
+
+
+def test_the_sec_types_are_exported() -> None:
+    for name in [
+        "SecFiling",
+        "SecItem",
+        "SecFilingCompany",
+        "SecReaction",
+        "SecReactionPoint",
+        "SecReactionStatus",
+        "Hip3Filing",
+        "Hip3FilingMarket",
+        "SecFact",
+        "SecCompany",
+        "SecCompanyMarket",
+    ]:
+        assert name in oxarchive.__all__ and hasattr(oxarchive, name)

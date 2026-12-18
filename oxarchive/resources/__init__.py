@@ -29,6 +29,13 @@ from .positions import (
     LighterAccountsResource,
     LighterPositionsResource,
 )
+from .sec import (
+    Hip3FilingsResource,
+    SecCompaniesResource,
+    SecFactsResource,
+    SecFilingsResource,
+    SecResource,
+)
 from .sports import (
     SportsCoverageResource,
     SportsEventsResource,
@@ -96,4 +103,9 @@ __all__ = [
     "SportsCoverageResource",
     "SportsEventsResource",
     "SportsOddsResource",
+    "SecResource",
+    "SecFilingsResource",
+    "SecFactsResource",
+    "SecCompaniesResource",
+    "Hip3FilingsResource",
 ]

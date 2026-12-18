@@ -2208,8 +2208,9 @@ class PlanRequiredError(OxArchiveError):
     """The caller's plan does not include the data asked for (HTTP 403,
     ``error_code`` ``"forbidden"``).
 
-    Trade intent, USDC flows, moving-average breadth and positioning are
-    included with the Build, Pro, Scale and Enterprise plans; a Free key is
+    Trade intent, USDC flows, moving-average breadth, positioning, the
+    momentum factor and SEC filings and facts are included with the Build,
+    Pro, Scale and Enterprise plans; a Free key is
     refused with this error before the request is metered. It is an
     :class:`OxArchiveError`, so ``except OxArchiveError`` keeps catching it.
 
@@ -5580,3 +5581,325 @@ class SportsOddsChange(SportsOutcome):
 
     kind: str
     """``"new"`` (the outcome's first row), ``"change"`` or ``"removed"``."""
+
+
+# =============================================================================
+# SEC EDGAR Filings Types
+# =============================================================================
+
+SecReactionStatus = Literal["measuring", "final"]
+"""A HIP-3 reaction's state: ``"measuring"`` while a point has not passed yet,
+``"final"`` once every point has been measured."""
+
+
+def _empty_is_none(value: Any) -> Any:
+    return None if value == "" else value
+
+
+class SecItem(BaseModel):
+    """A Form 8-K item a filing carries, with SEC's title for it."""
+
+    model_config = ConfigDict(extra="allow")
+
+    code: str
+    """The item code, for example ``"2.02"`` (Results of Operations and
+    Financial Condition)."""
+
+    title: Optional[str] = None
+    """SEC's title for the item; ``None`` for a code SEC does not define."""
+
+
+class SecFilingCompany(BaseModel):
+    """One filer of an SEC filing."""
+
+    model_config = ConfigDict(extra="allow")
+
+    cik: int
+    """The filer's CIK (SEC's company id)."""
+
+    name: str
+    """The filer's name as SEC records it, for example ``"NVIDIA CORP"``."""
+
+
+class SecFiling(_ApiRecord):
+    """One SEC EDGAR filing with every filer, from
+    ``client.sec.filings.list()`` or ``client.sec.filings.get()``.
+
+    ``accepted_at`` is when EDGAR accepted the filing, to the second, in UTC.
+    ``observed_at`` is when 0xArchive first held it; for a filing loaded from
+    SEC's archive it equals ``accepted_at``. Each time has its Unix
+    millisecond twin (``*_ms``) and is ``None`` where it is not known, never 0.
+    Source: SEC EDGAR.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    accession: str
+    """The accession number, for example ``"0001045810-26-000088"``."""
+
+    form: str
+    """The form type as SEC writes it: ``"8-K"``, ``"10-Q"``, ``"4"``,
+    ``"SC 13D/A"`` ..."""
+
+    items: list[SecItem] = Field(default_factory=list)
+    """The Form 8-K items the filing carries, with SEC's titles. Empty for
+    other forms."""
+
+    accepted_at: Optional[datetime] = None
+    """When EDGAR accepted the filing (UTC, to the second). Filings before
+    2001 carry SEC's placeholder, midnight Eastern."""
+
+    accepted_at_ms: Optional[int] = None
+    """``accepted_at`` in Unix milliseconds."""
+
+    filed_date: date
+    """SEC's filing date."""
+
+    period_of_report: Optional[date] = None
+    """The period the filing reports on; ``None`` when SEC gives none."""
+
+    observed_at: Optional[datetime] = None
+    """When 0xArchive first held the filing. Equals ``accepted_at`` for
+    filings loaded from SEC's archive; seconds after it for filings seen
+    live."""
+
+    observed_at_ms: Optional[int] = None
+    """``observed_at`` in Unix milliseconds."""
+
+    companies: list[SecFilingCompany] = Field(default_factory=list)
+    """Every filer, by CIK. A Form 4 lists the insider and the issuer."""
+
+    primary_document: Optional[str] = None
+    """The primary document's file name. ``None`` until known: a filing seen
+    live has it once the nightly refresh completes it."""
+
+    size_bytes: Optional[int] = None
+    """The filing's size in bytes, ``None`` until known."""
+
+    is_xbrl: Optional[bool] = None
+    """Whether the filing carries XBRL financial data, ``None`` until known."""
+
+    is_inline_xbrl: Optional[bool] = None
+    """Whether the filing carries inline XBRL, ``None`` until known."""
+
+    url: Optional[str] = None
+    """The primary document on sec.gov, ``None`` while ``primary_document`` is."""
+
+    index_url: str
+    """The filing's index page on sec.gov."""
+
+    @field_validator("accepted_at", "observed_at", "period_of_report", mode="before")
+    @classmethod
+    def _empty_value_is_none(cls, value: Any) -> Any:
+        return _empty_is_none(value)
+
+
+class SecReactionPoint(BaseModel):
+    """A HIP-3 perp's order book mid at one point after a filing.
+
+    The mid is the book's latest at or before the point, no older than 15
+    minutes; otherwise, or while the point has not passed, ``mid`` is
+    ``None``, never 0.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    time: Optional[datetime] = None
+    """The point: acceptance, +5 minutes, +1 hour, +24 hours or the next
+    09:30 ET open."""
+
+    time_ms: Optional[int] = None
+    """``time`` in Unix milliseconds."""
+
+    mid: Optional[float] = None
+    """The order book's mid price at the point; ``None`` when there was none
+    within 15 minutes before it, or the point has not passed."""
+
+    book_time: Optional[datetime] = None
+    """When the order book snapshot that was read was taken."""
+
+    book_time_ms: Optional[int] = None
+    """``book_time`` in Unix milliseconds."""
+
+    move_pct: Optional[float] = None
+    """The move from the mid at acceptance, in percent (rounded to 2
+    decimals). Not sent on the acceptance point itself; ``None`` when either
+    mid is missing."""
+
+
+class SecReaction(BaseModel):
+    """What a HIP-3 perp did after its company's filing: its order book's
+    mid at acceptance and at +5 minutes, +1 hour, +24 hours and the next
+    regular US open (09:30 ET), each with the move from acceptance.
+
+    The API keys the points ``at``, ``5m``, ``1h``, ``24h`` and ``next_open``;
+    here they are ``at``, ``after_5m``, ``after_1h``, ``after_24h`` and
+    ``next_open`` (``model_dump(by_alias=True)`` gives the API's keys).
+    """
+
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
+
+    status: str
+    """``"measuring"`` until every point has passed, then ``"final"`` (see
+    :data:`SecReactionStatus`)."""
+
+    at: SecReactionPoint = Field(default_factory=SecReactionPoint)
+    """The mid at acceptance."""
+
+    after_5m: SecReactionPoint = Field(default_factory=SecReactionPoint, alias="5m")
+    """Five minutes after acceptance."""
+
+    after_1h: SecReactionPoint = Field(default_factory=SecReactionPoint, alias="1h")
+    """One hour after acceptance."""
+
+    after_24h: SecReactionPoint = Field(default_factory=SecReactionPoint, alias="24h")
+    """Twenty-four hours after acceptance."""
+
+    next_open: SecReactionPoint = Field(default_factory=SecReactionPoint)
+    """The next regular US equity open (09:30 ET) after acceptance."""
+
+    measured_at: Optional[datetime] = None
+    """When the reaction was measured."""
+
+
+class Hip3FilingMarket(BaseModel):
+    """One HIP-3 market of a filing's company, with its reaction."""
+
+    model_config = ConfigDict(extra="allow")
+
+    symbol: str
+    """The HIP-3 market, for example ``"xyz:NVDA"``."""
+
+    cik: int
+    """The CIK of the filer the market belongs to."""
+
+    reaction: Optional[SecReaction] = None
+    """The perp's reaction to the filing; ``None`` until it has been
+    measured."""
+
+
+class Hip3Filing(SecFiling):
+    """An SEC filing of a company with a HIP-3 market, from
+    ``client.hyperliquid.hip3.filings.list()``: the filing, and each of its
+    companies' HIP-3 markets with the perp's reaction."""
+
+    markets: list[Hip3FilingMarket] = Field(default_factory=list)
+    """The HIP-3 markets of the filing's companies (only the asked-for
+    market when ``symbol`` is given), by symbol."""
+
+
+class SecFact(BaseModel):
+    """One period's value of an XBRL concept, from
+    ``client.sec.facts.history()``.
+
+    With ``as_of``, the value is the latest report from filings accepted by
+    then: before a restatement the first-reported value, after it the
+    restated one. ``first_value``, ``first_accession`` and ``reports`` show
+    whether the period was restated. Source: SEC EDGAR.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    taxonomy: str
+    """The XBRL taxonomy: ``"us-gaap"``, ``"ifrs-full"``, ``"dei"`` ..."""
+
+    concept: str
+    """The XBRL concept, for example ``"NetIncomeLoss"``."""
+
+    unit: str
+    """The unit, for example ``"USD"``, ``"USD/shares"`` or ``"shares"``."""
+
+    period_start: Optional[date] = None
+    """The period's first day; ``None`` for an instant (a balance-sheet
+    value)."""
+
+    period_end: date
+    """The period's last day (or the instant)."""
+
+    value: float
+    """The reported value, in ``unit``."""
+
+    accession: str
+    """The filing that reported this value."""
+
+    form: str
+    """That filing's form type, for example ``"10-Q"``."""
+
+    fy: Optional[int] = None
+    """The reporting filing's fiscal year, as SEC gives it."""
+
+    fp: Optional[str] = None
+    """The reporting filing's fiscal period (``"Q1"`` ... ``"FY"``), as SEC
+    gives it."""
+
+    filed_date: date
+    """The reporting filing's filing date."""
+
+    frame: Optional[str] = None
+    """SEC's calendar frame for the value (``"CY2016Q1"``), when SEC assigns one."""
+
+    accepted_at: Optional[datetime] = None
+    """When the reporting filing was accepted (UTC)."""
+
+    accepted_at_ms: Optional[int] = None
+    """``accepted_at`` in Unix milliseconds."""
+
+    reports: int
+    """Reports of this period known by then (``as_of``, or now)."""
+
+    first_value: float
+    """The period's first-reported value."""
+
+    first_accession: str
+    """The filing that first reported the period."""
+
+    @field_validator("period_start", "accepted_at", mode="before")
+    @classmethod
+    def _empty_value_is_none(cls, value: Any) -> Any:
+        return _empty_is_none(value)
+
+
+class SecCompanyMarket(BaseModel):
+    """A Hyperliquid market of an SEC company."""
+
+    model_config = ConfigDict(extra="allow")
+
+    venue: str
+    """The venue, for example ``"hip3"``."""
+
+    symbol: str
+    """The market, for example ``"xyz:NVDA"``."""
+
+
+class SecCompany(BaseModel):
+    """An SEC filer, from ``client.sec.companies.list()``."""
+
+    model_config = ConfigDict(extra="allow")
+
+    cik: int
+    """The company's CIK."""
+
+    name: str
+    """The company's name as SEC records it."""
+
+    tickers: list[str] = Field(default_factory=list)
+    """Its tickers as SEC lists them."""
+
+    exchanges: list[str] = Field(default_factory=list)
+    """The exchanges its tickers trade on."""
+
+    entity_type: str = ""
+    """SEC's entity type, for example ``"operating"``."""
+
+    sic: str = ""
+    """Its SIC industry code."""
+
+    sic_description: str = ""
+    """The SIC code's description."""
+
+    former_names: list[str] = Field(default_factory=list)
+    """Names it filed under before."""
+
+    markets: list[SecCompanyMarket] = Field(default_factory=list)
+    """Its Hyperliquid markets, from 0xArchive's curated company map. Empty
+    for a company with none."""
