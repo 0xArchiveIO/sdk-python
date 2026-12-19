@@ -33,8 +33,8 @@ Sports odds, matched across venues.
     timestamp=..., ...)`: the prices at an instant (`SportsOdds`, with
     `SportsVenueOdds`, `SportsMarket` and `SportsOutcome`).
     `odds.history(event_id, market=..., venues=..., outcomes=..., start=...,
-    end=..., cursor=..., limit=...)`: every change of every outcome's price,
-    status or line over a window, as a `CursorResponse` of
+    end=..., cursor=..., limit=...)`: every recorded change of every
+    outcome's price, status or line over a window, as a `CursorResponse` of
     `SportsOddsChange`; `odds.iterate_history()` follows every page.
 - Each outcome carries the takeable price as an implied probability
   (`prob`) with decimal and American odds, the venue's own number
@@ -50,7 +50,13 @@ Sports odds, matched across venues.
 
 Venues include Hyperliquid HIP-4, Kalshi, Polymarket and Polymarket US;
 `client.sports.venues.list()` returns the venues served and the first instant
-each is served. `market`, `lines`, `outcomes`, `status` and `limit` are
+each is served. HIP-4 and Polymarket prices are recorded on every venue
+update; Kalshi and Polymarket US are polled, about every minute near game
+time and otherwise every 10 minutes, so their history holds the prices seen
+at each poll. Prices come from each venue's public market data. 0xArchive is
+not affiliated with or endorsed by Kalshi, Polymarket, Polymarket US or
+Hyperliquid; their names and marks belong to their owners. Odds are recorded
+market data, not betting or investment advice. `market`, `lines`, `outcomes`, `status` and `limit` are
 checked before sending and raise `ValueError` when out of range. To page the
 events and the odds history, pass `next_cursor` as `cursor` with the same
 filters; `start` and `end` can be left out, because the cursor carries the

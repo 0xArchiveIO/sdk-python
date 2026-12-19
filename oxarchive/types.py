@@ -5566,7 +5566,7 @@ class SportsOdds(_ApiRecord):
 
 
 class SportsOddsChange(SportsOutcome):
-    """One change of one outcome's price, status or line, from
+    """One recorded change of one outcome's price, status or line, from
     ``client.sports.odds.history()``.
 
     Each row is the outcome's full state after the change.

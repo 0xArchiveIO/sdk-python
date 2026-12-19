@@ -22,7 +22,7 @@ Pull Hyperliquid and Lighter market data into Python as typed objects: order boo
 - **Sync or async.** Every method has an `a`-prefixed async twin, and iterators follow cursors for you.
 - **Live and replay.** WebSocket streaming and historical replay with `pip install "oxarchive[websocket]"`.
 - **Typed.** Pydantic models for every response, shipped with `py.typed`.
-- **Sports odds across venues.** Moneyline, spread and total prices for each game, matched across venues into one event, now, at any instant or every change over a window. See [Sports Odds](#sports-odds).
+- **Sports odds across venues.** Moneyline, spread and total prices for each game, matched across venues into one event, now, at any instant or every recorded change over a window. See [Sports Odds](#sports-odds).
 - **Why the market traded.** Trade intent, USDC flows into and out of HyperCore, breadth above the n-day moving average, a positioning cross-section of every perp and the momentum factor, on the Build plan and above.
 
 ## Installation
@@ -1651,6 +1651,8 @@ perps = await client.symbols.alist(exchange="hyperliquid")
 
 Main game lines (moneyline, spread and total) for the games of each league the venues list, matched across venues into one canonical event per game, with every venue's own price. Venues include Hyperliquid HIP-4, Kalshi, Polymarket and Polymarket US. `client.sports.venues.list()` returns the venues served, how each quotes and clocks its prices, its fee schedule and the first instant it is served (`available_from`).
 
+Prices come from each venue's public market data. 0xArchive is not affiliated with or endorsed by Kalshi, Polymarket, Polymarket US or Hyperliquid; their names and marks belong to their owners. Odds are recorded market data, not betting or investment advice.
+
 ```python
 from datetime import datetime, timedelta, timezone
 
@@ -1687,7 +1689,7 @@ for venue in odds.venues:
 # The prices at another instant
 earlier = client.sports.odds.get(event.event_id, timestamp=day_ago)
 
-# Every change over a window, across venues, in time order
+# Every recorded change over a window, across venues, in time order
 changes = client.sports.odds.history(
     event.event_id, venues=["kalshi", "polymarket"], start=day_ago, end=now
 )
@@ -1702,6 +1704,7 @@ async for event in client.sports.events.aiterate(league="nba"):
 
 - **Prices.** `prob` is the takeable price as an implied probability, the cost of 1 unit of payout. `decimal` and `american` are derived from it, `price_native` is the venue's own number in `price_format`, and `bid_prob` is the bid where the venue quotes one. `fee_adjusted` applies the venue's fees from the schedule in force at the price's time, with `basis` `published` (the venue's own figure) or `assumed`; it is `None` where no schedule covers the venue.
 - **Lines.** Spread lines are keyed by the home team's handicap. By default each market's main line is returned; `lines="all"` returns every line with `main` set. `outcomes="all"` adds the outcomes that are not on a canonical line (the NO side of a moneyline, of a 3-way market, or at a line that can push), in `other_outcomes` and as history rows.
+- **Recording.** HIP-4 and Polymarket prices are recorded on every venue update; Kalshi and Polymarket US are polled, about every minute near game time and otherwise every 10 minutes, so their history holds the prices seen at each poll.
 - **Clocks.** `time` is the venue's or the chain's time of a price, `None` when the venue sends none, and `observed_at` is when it was received. HIP-4 prices also carry their block (`bn`, `block_time`).
 - **Coverage.** A venue that was not collecting at the instant has `collected` `False` and no prices, and `response_meta.notice` says why. A history window that overlaps a coverage gap names it in `meta.notice`.
 - **Paging.** `events.list()` pages up to 1,000 events (default 100) and `odds.history()` up to 5,000 rows (default 1,000). To page, pass `next_cursor` as `cursor` with the same filters; `start` and `end` can be left out, because the cursor carries the window, and a different window sent with a cursor is refused with `invalid_cursor`. `events.iterate()` and `odds.iterate_history()` follow every page for you.

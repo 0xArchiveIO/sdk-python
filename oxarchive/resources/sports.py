@@ -367,7 +367,7 @@ class SportsEventsResource:
 
 class SportsOddsResource:
     """Each venue's prices for an event, now (``current()``), at an instant
-    (``get()``), or every change over a window (``history()``), as
+    (``get()``), or every recorded change over a window (``history()``), as
     ``client.sports.odds``.
 
     Each outcome carries the takeable price as the venue quotes it
@@ -543,10 +543,15 @@ class SportsOddsResource:
         cursor: Optional[str] = None,
         limit: Optional[int] = None,
     ) -> CursorResponse[list[SportsOddsChange]]:
-        """Get one page of every change of every outcome's price, status or
-        line over a window, in time order (then venue, market, outcome).
+        """Get one page of every recorded change of every outcome's price,
+        status or line over a window, in time order (then venue, market,
+        outcome).
 
-        Each row is the outcome's full state after the change. Coverage gaps
+        Each row is the outcome's full state after the change. HIP-4 and
+        Polymarket prices are recorded on every venue update; Kalshi and
+        Polymarket US are polled, about every minute near game time and
+        otherwise every 10 minutes, so their rows are the prices seen at each
+        poll. Coverage gaps
         that overlap the window are named in ``meta.notice``. While
         ``has_more`` is ``True``, pass ``next_cursor`` back as ``cursor`` with
         the same filters. ``start`` and ``end`` can be left out on those
@@ -597,7 +602,7 @@ class SportsOddsResource:
         end: Optional[Timestamp] = None,
         limit: Optional[int] = None,
     ) -> Iterator[SportsOddsChange]:
-        """Yield every change in the window, following ``next_cursor``.
+        """Yield every recorded change in the window, following ``next_cursor``.
 
         When ``end`` is omitted it is fixed to the current time before the
         first request, and the same window is sent on every page. It stops
@@ -632,11 +637,19 @@ class SportsResource:
     - ``events``: canonical events (games), with the venue listings matched
       to each.
     - ``odds``: each venue's prices for an event, now, at an instant, or
-      every change over a window.
+      every recorded change over a window.
 
     Markets are the main game lines: moneyline (game winner), spread and
     total. Prices are the venue's own, with the implied probability, decimal
     and American odds derived from them, and fees applied when you read.
+    HIP-4 and Polymarket prices are recorded on every venue update; Kalshi
+    and Polymarket US are polled, about every minute near game time and
+    otherwise every 10 minutes.
+
+    Prices come from each venue's public market data. 0xArchive is not
+    affiliated with or endorsed by Kalshi, Polymarket, Polymarket US or
+    Hyperliquid; their names and marks belong to their owners. Odds are
+    recorded market data, not betting or investment advice.
 
     Example:
         >>> page = client.sports.events.list(league="nba")
