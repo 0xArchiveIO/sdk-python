@@ -5647,9 +5647,9 @@ class SecFiling(_ApiRecord):
     other forms."""
 
     accepted_at: Optional[datetime] = None
-    """When EDGAR accepted the filing (UTC, to the second). Filings accepted
-    before 2002-04-29 carry SEC's placeholder acceptance time, midnight
-    Eastern."""
+    """When EDGAR accepted the filing (UTC, to the second). Most filings
+    accepted before 2002-04-29 carry SEC's placeholder acceptance time,
+    midnight Eastern."""
 
     accepted_at_ms: Optional[int] = None
     """``accepted_at`` in Unix milliseconds."""

@@ -408,6 +408,29 @@ def test_iterators_keep_going_past_an_empty_page_while_has_more() -> None:
     assert all("start" not in q for q in sec_calls)
 
 
+def test_a_company_walk_reads_through_a_run_of_empty_pages() -> None:
+    # The shape of NVIDIA's 10-K walk (ticker NVDA, form 10-K, limit 200): twelve
+    # windows of up to 1,460 days, the last five empty, and only the twelfth
+    # with has_more false.
+    sizes = [4, 4, 4, 4, 4, 4, 1, 0, 0, 0, 0, 0]
+    cursors = [f"{1_671_565_959_963 - i * 126_144_000_001}_9999999999-99-999999" for i in range(11)]
+    pages: dict[Optional[str], dict[str, Any]] = {}
+    for i, size in enumerate(sizes):
+        sent = None if i == 0 else cursors[i - 1]
+        pages[sent] = _page([FORM_3] * size, next_cursor=cursors[i] if i < len(cursors) else None)
+    client, api = mock_client(lambda p, q: pages[q.get("cursor")])
+
+    walked = list(client.sec.filings.iterate(ticker="NVDA", form="10-K", limit=200))
+
+    async def run() -> int:
+        rows = client.sec.filings.aiterate(ticker="NVDA", form="10-K", limit=200)
+        return len([f async for f in rows])
+
+    assert len(walked) == asyncio.run(run()) == 25
+    assert len(api.calls) == 24
+    assert [q.get("cursor") for _, q in api.calls[:12]] == [None, *cursors]
+
+
 def test_an_explicit_start_past_the_plan_range_is_historical_range_exceeded() -> None:
     client, _ = mock_client(
         lambda p, q: _error(
@@ -909,21 +932,21 @@ def test_documents_list_every_document_and_why_text_is_not_held() -> None:
 
 def test_a_filing_whose_text_is_not_held_is_an_empty_list_with_a_notice() -> None:
     notice = (
-        "The text of this filing is not held. New filings are read within about a minute of "
-        "acceptance, and every filing in SEC's daily feed archive, which starts on 1995-09-15 "
-        "(with some filings back to 1992) and has no files for 1996-04-01 to 1996-09-30. "
-        "SEC's own copy is at the filing's index page."
+        "The text of this filing is not held. Filing text is being loaded from SEC's daily "
+        "feed archive (1995-09-15 onward); coverage grows daily until complete. New filings "
+        "are usually readable within a minute of acceptance. The archive has no files for "
+        "1996-04-01 to 1996-09-30. SEC's own copy is at the filing's index page."
     )
     client, _ = mock_client(
-        lambda p, q: envelope([], notice=notice, coverage_from="1992-07-28T04:00:00.000Z")
+        lambda p, q: envelope([], notice=notice, coverage_from="2026-12-04T05:00:00.000Z")
     )
 
-    # An illustrative filing from before the feed archive's oldest filing.
-    docs = client.sec.filings.documents("0000020405-91-000001")
+    # A filing accepted before the text's current first date.
+    docs = client.sec.filings.documents("0001045810-11-000015")
 
     assert docs.data == []
     assert docs.meta is not None and docs.meta.notice == notice
-    assert docs.meta.coverage_from == utc("1992-07-28T04:00:00Z")
+    assert docs.meta.coverage_from == utc("2026-12-04T05:00:00Z")
 
 
 def test_document_sends_format_limit_and_cursor() -> None:

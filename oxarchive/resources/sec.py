@@ -172,7 +172,8 @@ class SecFilingsResource:
     One record per filing with its filers, its form, its Form 8-K items, its
     acceptance time to the second (UTC) and ``observed_at``, newest first by
     acceptance time. Filings from 1980-01-02 05:00 UTC, the first acceptance
-    time in SEC's archive.
+    time in SEC's archive; most filings accepted before 2002-04-29 carry
+    SEC's placeholder acceptance time, midnight Eastern.
 
     Example:
         >>> page = client.sec.filings.list(ticker="NVDA", form="8-K", items="2.02")
@@ -341,17 +342,18 @@ class SecFilingsResource:
         in characters, and SEC's own copy (``url``). Text is held for HTML,
         XML and plain-text documents; attachments (images, PDFs,
         spreadsheets, archives), raw XBRL and asset-level data are listed
-        with ``text_omitted`` saying why. The text of a new filing is held
-        within about a minute of acceptance. Filing text is being loaded from
-        SEC's daily feed archive (1995-09-15 onward); coverage grows daily
-        until complete. The archive's oldest filing is from 1992-07-28, and it
-        has no files for 1996-04-01 to 1996-09-30.
+        with ``text_omitted`` saying why. New filings are usually readable
+        within a minute of acceptance. Filing text is being loaded from SEC's
+        daily feed archive (1995-09-15 onward); coverage grows daily until
+        complete. The current first date is ``available_from`` on the
+        ``sec_documents`` row of ``client.capabilities()``. The archive has no
+        files for 1996-04-01 to 1996-09-30.
 
         The response is never paged (``next_cursor`` is ``None``). A known
         filing whose text is not held is an empty ``data`` with
         ``meta.notice`` saying why (and ``meta.coverage_from`` for a filing
-        before the archive). A filing that is not held raises
-        :class:`~oxarchive.OxArchiveError` with ``error_code``
+        accepted before the current first date). A filing that is not held
+        raises :class:`~oxarchive.OxArchiveError` with ``error_code``
         ``"not_found"``.
 
         Args:
@@ -681,7 +683,7 @@ class SecResource:
     Included with the Build, Pro, Scale and Enterprise plans; a Free key
     raises :class:`~oxarchive.PlanRequiredError`. Each call costs 1 credit.
     Source: SEC EDGAR. 0xArchive is not affiliated with or endorsed by the
-    SEC.
+    SEC. For information only; not investment advice.
     """
 
     def __init__(self, http: HttpClient, base_path: str = SEC_PATH) -> None:
@@ -711,7 +713,8 @@ class Hip3FilingsResource:
     0xArchive's curated company map, by CIK.
 
     Included with the Build, Pro, Scale and Enterprise plans; each call costs
-    1 credit. Source: SEC EDGAR.
+    1 credit. Source: SEC EDGAR. Reactions are recorded order book data, for
+    information only and not investment advice.
 
     Example:
         >>> page = client.hyperliquid.hip3.filings.list(symbol="xyz:NVDA", items="2.02")
