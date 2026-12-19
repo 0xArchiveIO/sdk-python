@@ -91,13 +91,11 @@ pages back to the first HIP-3 order book. A page can be short or empty while
 `has_more` is `True`, and `iterate()` stops only when `has_more` is `False`.
 An explicit `start` more than 1,460 days before `end` raises
 `historical_range_exceeded`. `accepted_at` is EDGAR's acceptance time to the
-second, each with its `*_ms` twin and `None` where unknown. For filings the
-live poll catches, `observed_at` is when 0xArchive first held them; for
-filings loaded from SEC's archive (everything accepted before 2026-12-18
-22:30 UTC) it equals `accepted_at` and does not mark when 0xArchive held the
-filing, and filings the nightly refresh adds carry the refresh time. A reaction price is `None`, never 0,
-where the book had no mid within 15 minutes before the point or the point has
-not passed. `form` and `items` take one value or a list; more than one of
+second, each with its `*_ms` twin and `None` where unknown. `observed_at` is
+when 0xArchive first held the filing; `None` for filings loaded from SEC's
+archive, where that time was not recorded. A reaction price is `None`, never
+0, where the book had no mid within 15 minutes before the point or the point
+has not passed. `form` and `items` take one value or a list; more than one of
 `cik`, `ticker` and `market`, a `limit` outside 1 to 200 (1 to 100 on
 `companies.list()`) and a malformed accession number raise `ValueError`
 before sending. An unknown ticker, a market that is

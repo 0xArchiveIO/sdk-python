@@ -5626,11 +5626,10 @@ class SecFiling(_ApiRecord):
     ``client.sec.filings.list()`` or ``client.sec.filings.get()``.
 
     ``accepted_at`` is when EDGAR accepted the filing, to the second, in UTC.
-    For filings the live poll catches, ``observed_at`` is when 0xArchive first
-    held them; for filings loaded from SEC's archive it equals
-    ``accepted_at`` (see ``observed_at``). Each time has its Unix millisecond
-    twin (``*_ms``) and is ``None`` where it is not known, never 0. Source:
-    SEC EDGAR.
+    ``observed_at`` is when 0xArchive first held the filing; ``None`` for
+    filings loaded from SEC's archive, where that time was not recorded. Each
+    time has its Unix millisecond twin (``*_ms``) and is ``None`` where it is
+    not known, never 0. Source: SEC EDGAR.
     """
 
     model_config = ConfigDict(extra="allow")
@@ -5661,11 +5660,10 @@ class SecFiling(_ApiRecord):
     """The period the filing reports on; ``None`` when SEC gives none."""
 
     observed_at: Optional[datetime] = None
-    """For filings the live poll catches, when 0xArchive first held them.
-    For filings loaded from SEC's archive (everything accepted before
-    2026-12-18 22:30 UTC), it equals ``accepted_at`` and does not mark when
-    0xArchive held the filing; filings the nightly refresh adds carry the
-    refresh time."""
+    """When 0xArchive first held the filing; ``None`` for filings loaded from
+    SEC's archive, where that time was not recorded. Filings the live poll
+    catches, and filings the nightly refresh adds, carry the time they were
+    first held."""
 
     observed_at_ms: Optional[int] = None
     """``observed_at`` in Unix milliseconds."""
