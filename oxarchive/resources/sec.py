@@ -161,7 +161,9 @@ class SecFilingsResource:
 
         While ``has_more`` is ``True``, pass ``next_cursor`` back as
         ``cursor`` with the same arguments, ``start`` and ``end`` included.
-        :meth:`iterate` follows every page for you.
+        A page can hold fewer filings than ``limit``, or none, while
+        ``has_more`` is ``True``: page until it is ``False``, never stop on a
+        short or empty page. :meth:`iterate` follows every page for you.
 
         Args:
             cik: Only this company's filings (its CIK). One of ``cik``,
@@ -176,10 +178,14 @@ class SecFilingsResource:
                 (``"8-K"``, ``["10-Q", "10-K"]``), up to 20.
             items: Form 8-K item codes, one or several (``"2.02"`` for
                 results), up to 20: filings carrying any of them.
-            start: Earliest acceptance time (default: 30 days before ``end``,
-                or the start of the archive with a company filter). A time
-                without a time zone is UTC.
-            end: Latest acceptance time (default: now).
+            start: Earliest acceptance time. Default 30 days before
+                ``end``; with a company and no ``start``, newest first, paged
+                back to 1980-01-02 through ``next_cursor`` (one window of up
+                to 1,460 days per page). An explicit ``start`` more than 1,460
+                days before ``end`` raises ``historical_range_exceeded``. A
+                time without a time zone is UTC.
+            end: Latest acceptance time (default: now). With a company and
+                no ``start``, the pages go back from ``end``.
             cursor: The previous page's ``next_cursor``, passed back
                 unchanged with the same arguments.
             limit: Filings per page, 1 to 200 (default 50).
@@ -223,8 +229,10 @@ class SecFilingsResource:
         ``next_cursor``.
 
         When ``end`` is omitted it is fixed to the current time before the
-        first request, and the same window is sent on every page. It stops
-        only when a page has no cursor.
+        first request, and the same window is sent on every page. With a
+        company and no ``start``, it walks back through the company's whole
+        history. It stops only when ``has_more`` is ``False`` (no
+        ``next_cursor``), never on a short or empty page.
         """
         company = _company(cik, ticker, market)
         params = _filings_params(company, form, items, start, fixed_end(end), None, limit)
@@ -513,9 +521,11 @@ class Hip3FilingsResource:
         """Get one page of filings, newest first by acceptance time.
 
         While ``has_more`` is ``True``, pass ``next_cursor`` back as
-        ``cursor`` with the same arguments. A window that starts before the
-        first HIP-3 order book sets ``meta.coverage_from`` and
-        ``meta.notice``. :meth:`iterate` follows every page for you.
+        ``cursor`` with the same arguments. A page can hold fewer filings
+        than ``limit``, or none, while ``has_more`` is ``True``: page until it
+        is ``False``. A window that starts before the first HIP-3 order book
+        sets ``meta.coverage_from`` and ``meta.notice``. :meth:`iterate`
+        follows every page for you.
 
         Args:
             symbol: A HIP-3 market (``"xyz:NVDA"``, case-sensitive): only its
@@ -524,9 +534,11 @@ class Hip3FilingsResource:
             form: Form types as SEC writes them, one or several, up to 20.
             items: Form 8-K item codes, one or several (``"2.02"`` for
                 results), up to 20.
-            start: Earliest acceptance time (default: 30 days before ``end``,
-                or the first HIP-3 order book with ``symbol``). A time
-                without a time zone is UTC.
+            start: Earliest acceptance time. Default 30 days before
+                ``end``; with ``symbol`` and no ``start``, from the first HIP-3
+                order book (2026-02-16 16:57 UTC), paged the same way (stop
+                when ``has_more`` is ``False``). A time without a time zone is
+                UTC.
             end: Latest acceptance time (default: now).
             cursor: The previous page's ``next_cursor``, passed back
                 unchanged with the same arguments.
@@ -565,7 +577,9 @@ class Hip3FilingsResource:
         ``next_cursor``.
 
         When ``end`` is omitted it is fixed to the current time before the
-        first request, and the same window is sent on every page.
+        first request, and the same window is sent on every page. It stops
+        only when ``has_more`` is ``False`` (no ``next_cursor``), never on a
+        short or empty page.
         """
         return follow(
             self._fetch, self._params(symbol, form, items, start, fixed_end(end), None, limit)

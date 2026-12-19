@@ -46,7 +46,13 @@ Filings start at 1980-01-02 05:00 UTC, the first acceptance time in SEC's
 archive (filings accepted before 2002-04-29 carry SEC's placeholder
 acceptance time, midnight Eastern); XBRL
 facts at filings dated 2009-04-15; HIP-3 filings at 2026-02-16 16:57 UTC, the
-first HIP-3 order book. `accepted_at` is EDGAR's acceptance time to the
+first HIP-3 order book. With a company and no `start`, `filings.list()`
+pages back through the company's whole history, newest first, one window of
+up to 1,460 days per page; with `symbol` and no `start`, `hip3.filings.list()`
+pages back to the first HIP-3 order book. A page can be short or empty while
+`has_more` is `True`, and `iterate()` stops only when `has_more` is `False`.
+An explicit `start` more than 1,460 days before `end` raises
+`historical_range_exceeded`. `accepted_at` is EDGAR's acceptance time to the
 second, each with its `*_ms` twin and `None` where unknown. For filings the
 live poll catches, `observed_at` is when 0xArchive first held them; for
 filings loaded from SEC's archive (everything accepted before 2026-12-18

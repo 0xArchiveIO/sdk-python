@@ -365,6 +365,64 @@ def test_filings_pages_follow_the_cursor_with_the_same_window() -> None:
     assert "cursor" not in walk[0][1] and walk[1][1]["cursor"] == cursor
 
 
+def test_iterators_keep_going_past_an_empty_page_while_has_more() -> None:
+    # A company walk with no start reads one window per page: a window with no
+    # filings is an empty page with has_more true, not the end.
+    first = f"{ACCEPTED_MS}_0001045810-26-000088"
+    second = "1668812451000_9999999999-99-999999"  # an edge cursor: the next window
+    pages = {
+        None: _page([EARNINGS_8K], next_cursor=first),
+        first: _page([], next_cursor=second),
+        second: _page([FORM_3]),
+    }
+    hip3_pages = {
+        None: _page([], next_cursor=first),
+        first: _page([HIP3_8K]),
+    }
+
+    def answer(path: str, query: dict[str, str]) -> dict[str, Any]:
+        book = hip3_pages if path.endswith("/hip3/filings") else pages
+        return book[query.get("cursor")]
+
+    client, api = mock_client(answer)
+
+    walked = [f.accession for f in client.sec.filings.iterate(ticker="NVDA")]
+    hip3 = [f.accession for f in client.hyperliquid.hip3.filings.iterate(symbol="xyz:NVDA")]
+
+    async def run() -> tuple[list[str], list[str]]:
+        a = [f.accession async for f in client.sec.filings.aiterate(ticker="NVDA")]
+        b = [f.accession async for f in client.hyperliquid.hip3.filings.aiterate(symbol="xyz:NVDA")]
+        return a, b
+
+    awalked, ahip3 = asyncio.run(run())
+
+    assert walked == awalked == ["0001045810-26-000088", "0001197649-26-000015"]
+    assert hip3 == ahip3 == ["0001045810-26-000088"]
+    sec_calls = [q for p, q in api.calls if p == "/v1/sec/filings"]
+    assert [q.get("cursor") for q in sec_calls[:3]] == [None, first, second]
+    # No start was sent: the server pages back through the company's history.
+    assert all("start" not in q for q in sec_calls)
+
+
+def test_an_explicit_start_past_the_plan_range_is_historical_range_exceeded() -> None:
+    client, _ = mock_client(
+        lambda p, q: _error(
+            400,
+            "historical_range_exceeded",
+            "Maximum range is 1460 days per request on your plan. Requested range is 9100 days. "
+            "Ask for at most 1460 days at a time and page each window with meta.next_cursor, or "
+            "pass cik, ticker or market without start: the filings come newest first and "
+            "meta.next_cursor pages back through the whole history.",
+            param="start",
+        )
+    )
+
+    with pytest.raises(OxArchiveError) as e:
+        client.sec.filings.list(cik=1045810, start="2001-01-01", end="2026-12-01")
+
+    assert e.value.error_code == "historical_range_exceeded" and e.value.param == "start"
+
+
 def test_filings_get_and_its_response_meta() -> None:
     client, api = mock_client(lambda p, q: envelope(EARNINGS_8K))
 
