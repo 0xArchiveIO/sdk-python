@@ -7,6 +7,66 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.22.0] - 2026-12-19
+
+SEC EDGAR filings and XBRL financial facts. Source: SEC EDGAR.
+
+### Added
+- `client.sec`, with three resources and an `a`-prefixed async twin for
+  every method:
+  - `filings.list(cik=... | ticker=... | market=..., form=..., items=...,
+    start=..., end=..., cursor=..., limit=...)`: SEC EDGAR filings from
+    1980, one record per filing with its filers, newest first by acceptance time,
+    as a `CursorResponse` of `SecFiling`; `filings.iterate()` follows every
+    page. `filings.get(accession)`: one filing (`SecFiling`, with
+    `response_meta`).
+  - `facts.history(concept=..., cik=... | ticker=..., unit=..., start=...,
+    end=..., as_of=...)`: a company's reported values of one XBRL concept,
+    one per period, as a `CursorResponse` of `SecFact` (never paged;
+    `meta.as_of`). With `as_of`, only values from filings accepted by then:
+    before a later filing restates or revises a value, the first-reported
+    value; after, the new one, with `first_value`, `first_accession` and
+    `reports`.
+  - `companies.list(q=..., limit=...)`: companies by CIK, ticker or name,
+    with their tickers, exchanges, SIC code, former names and Hyperliquid
+    markets (`SecCompany`).
+- `client.hyperliquid.hip3.filings.list(symbol=..., form=..., items=...,
+  start=..., end=..., cursor=..., limit=...)` and `iterate()`: the filings
+  of companies with a HIP-3 market (`Hip3Filing`), each with its markets
+  and each market's `reaction` (`SecReaction`): the order book's mid at
+  acceptance and at +5 minutes, +1 hour, +24 hours and the next 09:30 ET
+  open (`at`, `after_5m`, `after_1h`, `after_24h`, `next_open`, each a
+  `SecReactionPoint` with `move_pct` from acceptance), `status`
+  `measuring` or `final`.
+- Types `SecFiling`, `SecItem`, `SecFilingCompany`, `Hip3Filing`,
+  `Hip3FilingMarket`, `SecReaction`, `SecReactionPoint`, `SecFact`,
+  `SecCompany`, `SecCompanyMarket` and the literal `SecReactionStatus`.
+
+Filings start at 1980-01-02 05:00 UTC, the first acceptance time in SEC's
+archive (filings accepted before 2002-04-29 carry SEC's placeholder
+acceptance time, midnight Eastern); XBRL
+facts at filings dated 2009-04-15; HIP-3 filings at 2026-02-16 16:57 UTC, the
+first HIP-3 order book. With a company and no `start`, `filings.list()`
+pages back through the company's whole history, newest first, one window of
+up to 1,460 days per page; with `symbol` and no `start`, `hip3.filings.list()`
+pages back to the first HIP-3 order book. A page can be short or empty while
+`has_more` is `True`, and `iterate()` stops only when `has_more` is `False`.
+An explicit `start` more than 1,460 days before `end` raises
+`historical_range_exceeded`. `accepted_at` is EDGAR's acceptance time to the
+second, each with its `*_ms` twin and `None` where unknown. For filings the
+live poll catches, `observed_at` is when 0xArchive first held them; for
+filings loaded from SEC's archive (everything accepted before 2026-12-18
+22:30 UTC) it equals `accepted_at` and does not mark when 0xArchive held the
+filing, and filings the nightly refresh adds carry the refresh time. A reaction price is `None`, never 0,
+where the book had no mid within 15 minutes before the point or the point has
+not passed. `form` and `items` take one value or a list; more than one of
+`cik`, `ticker` and `market`, a `limit` outside 1 to 200 (1 to 100 on
+`companies.list()`) and a malformed accession number raise `ValueError`
+before sending. An unknown ticker, a market that is
+not a company (`xyz:CL` is crude oil) and a filing that is not held raise
+`not_found`. Included with the Build, Pro, Scale and Enterprise plans (a Free
+key raises `PlanRequiredError`); each call costs 1 credit.
+
 ## [1.21.0] - 2026-12-19
 
 Sports odds, matched across venues.

@@ -107,6 +107,10 @@ SYNC_CALLS: list[Callable[[oxarchive.Client], Any]] = [
     lambda c: c.sports.coverage.get(),
     lambda c: c.sports.events.list(),
     lambda c: c.sports.odds.history(SPORTS_EVENT),
+    lambda c: c.sec.filings.list(ticker="NVDA"),
+    lambda c: c.sec.facts.history(ticker="NVDA", concept="NetIncomeLoss"),
+    lambda c: c.sec.companies.list(q="NVDA"),
+    lambda c: c.hyperliquid.hip3.filings.list(symbol="xyz:NVDA"),
 ]
 
 
@@ -882,6 +886,8 @@ PAGED_CALLS: list[tuple[str, Callable[[oxarchive.Client], CursorResponse[Any]]]]
     ("breadth.history", lambda c: c.hyperliquid.hip3.breadth.history()),
     ("sports.events", lambda c: c.sports.events.list()),
     ("sports.odds.history", lambda c: c.sports.odds.history(SPORTS_EVENT)),
+    ("sec.filings", lambda c: c.sec.filings.list()),
+    ("hip3.filings", lambda c: c.hyperliquid.hip3.filings.list()),
 ]
 
 

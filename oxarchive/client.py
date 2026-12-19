@@ -15,6 +15,7 @@ from .resources import (
     FundingResource,
     OpenInterestResource,
     DataQualityResource,
+    SecResource,
     SportsResource,
     SymbolsResource,
     Web3Resource,
@@ -55,6 +56,11 @@ class Client:
     Sports odds: `client.sports` (leagues, venues, coverage, events matched
     across venues, and each venue's odds for an event, current or over a
     window).
+
+    SEC EDGAR: `client.sec` (filings with acceptance times to the second, XBRL
+    financial facts as known at any past time, and companies), and
+    `client.hyperliquid.hip3.filings` (filings of companies with a HIP-3
+    market, with each perp's reaction). Build and above.
 
     Every request sends the API version this SDK is written against
     (``0xArchive-Version: 2026-10-01``). Errors raise
@@ -178,6 +184,12 @@ class Client:
         """Sports odds: leagues, venues, coverage, events and each venue's
         prices for an event (``client.sports.venues.list()`` gives each
         venue's first served instant)"""
+
+        # SEC EDGAR filings and XBRL financial facts (Build and above)
+        self.sec = SecResource(self._http)
+        """SEC EDGAR filings (from 1980-01-02), XBRL financial facts as known
+        at any past time (from 2009-04-15), and companies with their
+        Hyperliquid markets. Build and above. Source: SEC EDGAR."""
 
         # Webhooks (push delivery). Delivery needs a paid plan; the estimate
         # and dry-run previews are available on every plan.

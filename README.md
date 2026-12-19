@@ -13,7 +13,7 @@
 
 Pull Hyperliquid and Lighter market data into Python as typed objects: order books, fills, funding, open interest, liquidations and every wallet's positions, live or back through history.
 
-0xArchive is granular market data infrastructure for two venues: Hyperliquid and Lighter. Hyperliquid includes core perps, HIP-3 builder perps, HIP-4 outcome markets, and Hyperliquid Spot. HIP-3, HIP-4, and Spot live under the Hyperliquid namespace (`/v1/hyperliquid/hip3`, `client.hyperliquid.hip3`, etc.). Lighter has two deployments: mainnet (`/v1/lighter`, `client.lighter`) and Robinhood Chain (`/v1/rh-lighter`, `client.rh_lighter`). Account positions are available on Hyperliquid, HIP-3, and both Lighter deployments. Sports odds, matched across venues into one event per game, are on `client.sports`.
+0xArchive is granular market data infrastructure for two venues: Hyperliquid and Lighter. Hyperliquid includes core perps, HIP-3 builder perps, HIP-4 outcome markets, and Hyperliquid Spot. HIP-3, HIP-4, and Spot live under the Hyperliquid namespace (`/v1/hyperliquid/hip3`, `client.hyperliquid.hip3`, etc.). Lighter has two deployments: mainnet (`/v1/lighter`, `client.lighter`) and Robinhood Chain (`/v1/rh-lighter`, `client.rh_lighter`). Account positions are available on Hyperliquid, HIP-3, and both Lighter deployments. Sports odds, matched across venues into one event per game, are on `client.sports`. SEC EDGAR filings and XBRL financial facts are on `client.sec`, and the filings of companies with a HIP-3 market, each with what the perp did after it, on `client.hyperliquid.hip3.filings`.
 
 ## Highlights
 
@@ -23,6 +23,7 @@ Pull Hyperliquid and Lighter market data into Python as typed objects: order boo
 - **Live and replay.** WebSocket streaming and historical replay with `pip install "oxarchive[websocket]"`.
 - **Typed.** Pydantic models for every response, shipped with `py.typed`.
 - **Sports odds across venues.** Moneyline, spread and total prices for each game, matched across venues into one event, now, at any instant or every recorded change over a window. See [Sports Odds](#sports-odds).
+- **SEC filings next to the perp.** SEC EDGAR filings from 1980, each with its acceptance time to the second; companies' reported XBRL values as known at any past time; and for companies with a HIP-3 market the perp's mid at acceptance, +5 minutes, +1 hour, +24 hours and the next open. See [SEC EDGAR Filings](#sec-edgar-filings).
 - **Why the market traded.** Trade intent, USDC flows into and out of HyperCore, breadth above the n-day moving average, a positioning cross-section of every perp and the momentum factor, on the Build plan and above.
 
 ## Installation
@@ -117,6 +118,7 @@ First served instant of each dataset, as `client.capabilities()` reports it (tim
 | Lighter on Robinhood Chain | Trades and liquidations from 2026-06-26 20:10:26 UTC (venue launch); candles from 2026-06-26 20:10; order book, OI, funding and price history from 2026-08-22 18:43 | The second Lighter deployment: USDG-quoted perps (`BTC`) and spot markets (`AAPL-USDG`); `client.rh_lighter.instruments.list()` lists them. No L3. |
 | Build-and-above datasets | Trade intent hourly from 2025-05-25 15:00 (HIP-3 from 2025-10-13 12:00), minute intervals from 2026-07-14 00:00, second intervals for the last 3 days; USDC flows from 2025-09-27 09:33; breadth above the 5-day moving average from 2025-03-27 (HIP-3 from 2025-12-27), each longer average later; positioning for the current window only; the momentum factor from 2025-05-24 01:00 | Included with the Build, Pro, Scale and Enterprise plans. See [Build-and-Above Datasets](#build-and-above-datasets). |
 | Sports odds | Each venue's first served instant is `available_from` on `client.sports.venues.list()`, and `client.sports.coverage.get()` lists its coverage gaps | Main game lines (moneyline, spread and total), matched across venues into canonical events. Every plan includes them. See [Sports Odds](#sports-odds). |
+| SEC EDGAR filings | Filings from 1980-01-02 05:00 UTC, the first acceptance time in SEC's archive; XBRL facts from filings dated 2009-04-15 on; HIP-3 filings with the perp's reaction from 2026-02-16 16:57 UTC, the first HIP-3 order book | Included with the Build, Pro, Scale and Enterprise plans. Source: SEC EDGAR. See [SEC EDGAR Filings](#sec-edgar-filings). |
 | Account positions | Hyperliquid change log from 2025-05-25, HIP-3 from 2025-10-13, hourly history from 2026-06-07; wallet funding payments from 2025-09-27 10:00 (HIP-3 from 2025-10-13 13:00); Lighter mainnet from 2025-01-17, Robinhood Chain from 2026-06-26 | Live snapshots every 5 minutes (Hyperliquid, HIP-3) or 2 minutes (Lighter). See [Account Positions](#account-positions). |
 
 `client.capabilities()` returns the first served instant of every datatype on every venue, and `client.symbols.list()` the coverage of each symbol, so a market listed later starts later. See [Capabilities](#capabilities). Free plans read the most recent 30 days of these datasets, except the Build-and-above datasets, which Free does not include. From November 23, 2026, after an account's first 30 days, Free data runs through yesterday (UTC); today's data and live streams need Build.
@@ -1145,7 +1147,7 @@ Buckets are labelled by their open time (`timestamp`, a UTC `datetime`; `timesta
 
 ### Build-and-Above Datasets
 
-Five datasets are included with the Build, Pro, Scale and Enterprise plans: trade intent, USDC flows, breadth above the n-day moving average, positioning and the momentum factor. Every other REST dataset is on every plan. A Free key is refused with `PlanRequiredError` (HTTP 403, `error_code == "forbidden"`), which names the plans that include the dataset; see [Error Handling](#error-handling). `client.capabilities()` lists the plans on each of their rows (`plans`).
+Five datasets are included with the Build, Pro, Scale and Enterprise plans: trade intent, USDC flows, breadth above the n-day moving average, positioning and the momentum factor. SEC filings and facts are too; see [SEC EDGAR Filings](#sec-edgar-filings). Every other REST dataset is on every plan. A Free key is refused with `PlanRequiredError` (HTTP 403, `error_code == "forbidden"`), which names the plans that include the dataset; see [Error Handling](#error-handling). `client.capabilities()` lists the plans on each of their rows (`plans`).
 
 Every iterator below follows `next_cursor` and stops only when a page has none: a page can be short, or empty, and still not be the last. Pass `start` and `end` when paging by hand; an iterator called without `end` fixes it to the current time before its first request and sends the same `end` on every page.
 
@@ -1710,6 +1712,67 @@ async for event in client.sports.events.aiterate(league="nba"):
 - **Paging.** `events.list()` pages up to 1,000 events (default 100) and `odds.history()` up to 5,000 rows (default 1,000). To page, pass `next_cursor` as `cursor` with the same filters; `start` and `end` can be left out, because the cursor carries the window, and a different window sent with a cursor is refused with `invalid_cursor`. `events.iterate()` and `odds.iterate_history()` follow every page for you.
 - **Errors.** An unknown event id raises `OxArchiveError` with `error_code` `not_found`. When the event was merged into another, the error's `merged_into` is the event id to use. A venue that is not served raises `invalid_parameter` with the served venues in `valid_values`.
 - **Plans and credits.** Every plan, Free included, can call every sports method; Free reads the most recent 30 days. Leagues, venues, coverage, a page of events, one event and the odds at an instant cost 1 credit per call, every venue included. History costs 1 credit per 1,000 rows, at least 1 per call.
+
+### SEC EDGAR Filings
+
+SEC EDGAR filings from 1980, each with its acceptance time to the second; companies' reported XBRL financial values as they were known at any past time; and, for companies with a HIP-3 market, what the perp did after each filing. Source: SEC EDGAR. 0xArchive is not affiliated with or endorsed by the SEC.
+
+```python
+# NVIDIA's earnings 8-Ks (item 2.02: Results of Operations and Financial Condition)
+page = client.sec.filings.list(ticker="NVDA", form="8-K", items="2.02", start="2026-01-01")
+for filing in page.data:
+    print(filing.accepted_at, filing.accession, [i.code for i in filing.items], filing.url)
+
+# One filing, every filer
+filing = client.sec.filings.get("0001045810-26-000088")
+print(filing.accepted_at)  # 2026-11-17 21:20:51+00:00 (16:20:51 ET)
+
+# The filings in a window, following the cursor (default window: the last 30 days)
+for filing in client.sec.filings.iterate(form=["10-K", "10-Q"], start="2026-11-01", end="2026-12-01"):
+    print(filing.companies[0].name, filing.form, filing.filed_date)
+
+# What the HIP-3 perp did after each filing of its company
+page = client.hyperliquid.hip3.filings.list(symbol="xyz:NVDA", items="2.02")
+for filing in page.data:
+    for market in filing.markets:
+        r = market.reaction  # None until measured
+        if r is not None:
+            print(market.symbol, r.at.mid, r.after_5m.move_pct, r.after_1h.move_pct,
+                  r.after_24h.move_pct, r.next_open.move_pct, r.status)
+
+# NVIDIA's net income for the quarter ended 2016-05-01, as known before and after a later 10-Q revised it
+before = client.sec.facts.history(
+    ticker="NVDA", concept="us-gaap:NetIncomeLoss", unit="USD",
+    start="2016-04-01", end="2016-05-31", as_of="2016-11-22T21:00:00Z",
+)
+after = client.sec.facts.history(
+    ticker="NVDA", concept="us-gaap:NetIncomeLoss", unit="USD",
+    start="2016-04-01", end="2016-05-31", as_of="2016-11-23T00:00:00Z",
+)
+print(before.data[0].value, after.data[0].value, after.data[0].first_value)
+# 196000000.0 208000000.0 196000000.0
+
+# Companies by CIK, ticker or name, with their Hyperliquid markets
+for company in client.sec.companies.list(q="nvidia"):
+    print(company.cik, company.name, company.tickers, [m.symbol for m in company.markets])
+
+# Async versions
+page = await client.sec.filings.alist(market="xyz:NVDA")
+facts = await client.sec.facts.ahistory(cik=1045810, concept="Revenues")
+```
+
+NVIDIA first reported net income of $196M for the quarter ended 2016-05-01 (10-Q accepted 2016-05-25); its Q3 10-Q (accepted 2016-11-22 21:29:33 UTC) reported the same quarter as $208M, a retrospective accounting change. With `as_of` before that filing the first figure comes back, after it the second.
+
+The NVIDIA 8-K above was accepted at 21:20:51 UTC on 2026-11-17, after the US close. xyz:NVDA's order book mid moved from 160.36 at acceptance to 158.785 five minutes later (-0.98%), 157.97 after an hour (-1.49%), 159.215 at the next open (-0.71%) and 151.455 after 24 hours (-5.55%).
+
+- **Filings.** One record per filing with its filers (a Form 4 lists the insider and the issuer), its form, its Form 8-K items with SEC's titles, `accepted_at` (when EDGAR accepted it, to the second, UTC), `filed_date`, `period_of_report`, and links to the primary document (`url`) and the filing's index page (`index_url`) on sec.gov. For filings loaded from SEC's archive (everything accepted before 2026-12-18 22:30 UTC), `observed_at` equals `accepted_at` and does not mark when 0xArchive held it; filings the nightly refresh adds carry the refresh time. For filings the live poll catches it is when 0xArchive first held them. `primary_document`, `size_bytes`, `is_xbrl` and `is_inline_xbrl` are `None` on a filing seen live until the nightly refresh completes it. Filter by one of `cik`, `ticker` (resolved to the company's CIK) or `market` (a Hyperliquid market such as `xyz:NVDA`, resolved through 0xArchive's curated company map), and by `form` and `items`; `form` and `items` take one value or a list of up to 20. Newest first by acceptance time.
+- **HIP-3 reactions.** `client.hyperliquid.hip3.filings` lists the filings of companies with a HIP-3 market, each with its markets (`symbol` keeps only that market) and each market's `reaction`: the order book's mid at acceptance (`at`) and at +5 minutes, +1 hour, +24 hours and the next regular US open at 09:30 ET (`after_5m`, `after_1h`, `after_24h`, `next_open`; the API's keys are `5m`, `1h`, `24h`), with `move_pct` from acceptance in percent. Each mid is the book's latest at or before its point, no older than 15 minutes; otherwise, or while the point has not passed, `mid` is `None`, never 0. `status` is `measuring` until every point has passed, then `final`, and `reaction` is `None` until the filing has been measured. A market maps to a company by CIK through the curated map: `xyz:CL` is crude oil, not Colgate, and raises `not_found`.
+- **Point-in-time facts.** `facts.history()` returns one value per period (taxonomy, unit, period start and end) of one concept, ordered by period end. With `as_of`, only values from filings accepted by then count, the latest per period: before a later filing restates or revises a value, the first-reported value; after, the new one, so a backtest sees what was known. `first_value`, `first_accession` and `reports` show whether a period was reported again with another value. `start` and `end` bound the period end (the UTC date counts). `concept` takes a name (`Revenues`) or a taxonomy and name (`us-gaap:Revenues`). The response is never paged; a call that would read more than 20,000 reports is refused with `invalid_parameter` (pass `unit`, or narrow `start` and `end`).
+- **Coverage.** Filings from 1980-01-02 05:00 UTC, the first acceptance time in SEC's archive; filings accepted before 2002-04-29 carry SEC's placeholder acceptance time, midnight Eastern. XBRL facts from filings dated 2009-04-15 on; the values they report cover earlier periods too. HIP-3 filings from 2026-02-16 16:57 UTC, the first HIP-3 order book; a window starting earlier sets `meta.coverage_from` and `meta.notice`, and the earlier filings of these companies are on `client.sec.filings`. With `cik`, `ticker` or `market` and no `start`, the company's filings come newest first and page back through its whole history: each page reads at most the plan's per-request range (1,460 days on paid plans) back from the cursor or `end`, never before 1980-01-02, and `next_cursor` continues to the archive's start. A page can hold fewer filings than `limit`, or none, while `has_more` is `True`: page until `has_more` is `False`, never stop on a short or empty page. `end` alone with a company pages back from `end`. Without a company the window defaults to the 30 days before `end`. An explicit `start` more than 1,460 days before `end` raises `historical_range_exceeded`, and its message says how to page. With `symbol` and no `start`, `hip3.filings.list()` starts at the first HIP-3 order book (2026-02-16 16:57 UTC) and pages the same way.
+- **Paging.** `filings.list()` and `hip3.filings.list()` page up to 200 filings (default 50). While `has_more` is `True`, pass `next_cursor` back as `cursor` with the same arguments, `start` and `end` included; `iterate()` fixes `end` before the first request and follows every page, stopping only when `has_more` is `False`. `companies.list()` returns up to 100 companies (default 20); without `q`, the companies that have a Hyperliquid market.
+- **Errors.** An unknown ticker, a market that is not a company and an accession number that is not held raise `OxArchiveError` with `error_code` `not_found`. A malformed cursor raises `invalid_cursor`. `get()` checks the accession number's form (`0001045810-26-000088`) before sending; passing more than one of `cik`, `ticker` and `market`, or a `limit` outside its range (1 to 200 for filings, 1 to 100 for companies), raises `ValueError`.
+- **Webhooks.** The `sec.filing` event type delivers each filing usually within a minute of acceptance (a filing the live poll misses is added by the nightly refresh, and the webhook delivers it then), with `data.filing` in the same shape as `filings.get()`, filtered by `form`, `items`, `cik`, `ticker` or `market`. `client.webhooks.event_types()` lists it with its filters. See [Webhooks](#webhooks).
+- **Plans and credits.** Included with the Build, Pro, Scale and Enterprise plans; a Free key raises `PlanRequiredError`. Each call costs 1 credit.
 
 ### Data Quality Monitoring
 
@@ -3037,6 +3100,7 @@ from oxarchive.types import (
     CvdBucket, Hip3OracleExternalPrice, Hip4Question, WalletClassification, SymbolEntry,
     TradeIntentBucket, UsdcFlowEvent, UsdcFlowVolumeBucket, BreadthMaReading, PositioningReading,
     MomentumScore, MomentumReturn, MomentumHolding,
+    SecFiling, Hip3Filing, SecReaction, SecFact, SecCompany,
     WebhookSubscription, WebhookEstimate, WebhookLimits,
     Capability, ErrorCode,
 )

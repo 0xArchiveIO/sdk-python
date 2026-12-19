@@ -16,6 +16,7 @@ from .resources import (
     FactorsResource,
     FundingResource,
     Hip3CandlesResource,
+    Hip3FilingsResource,
     Hip3InstrumentsResource,
     Hip3LiquidationsResource,
     Hip3OracleResource,
@@ -453,6 +454,11 @@ class Hip3Client:
         """Every listed HIP-3 perp's open interest change, taker flow and
         liquidations over a trailing window (current window only). Build and
         above."""
+
+        self.filings = Hip3FilingsResource(http, base_path)
+        """SEC filings of companies with a HIP-3 market, each with the perp's
+        reaction (from 2026-02-16 16:57 UTC). Build and above. Source: SEC
+        EDGAR."""
 
     _convert_timestamp = staticmethod(to_unix_ms)
 

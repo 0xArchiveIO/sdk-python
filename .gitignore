@@ -22,6 +22,7 @@ tests/*
 !tests/test_derived_datasets.py
 !tests/test_momentum.py
 !tests/test_sports.py
+!tests/test_sec.py
 !tests/fixtures/
 
 # Byte-compiled / optimized / DLL files

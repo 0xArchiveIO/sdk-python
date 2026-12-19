@@ -18,6 +18,10 @@ two deployments: mainnet and Robinhood Chain.
 - What each venue serves, per datatype, and from when, on client.capabilities()
 - Sports odds matched across venues on client.sports: leagues, venues,
   coverage, events, and each venue's odds for an event, current or over a window
+- SEC EDGAR filings and XBRL financial facts on client.sec (filings, facts,
+  companies) and the filings of companies with a HIP-3 market, each with the
+  perp's reaction, on client.hyperliquid.hip3.filings. Build and above.
+  Source: SEC EDGAR.
 - Build-and-above datasets on Hyperliquid core and HIP-3: trade intent
   (client.hyperliquid.trade_intent), USDC flows (client.hyperliquid.usdc_flows),
   breadth above the n-day moving average (client.hyperliquid.breadth_ma),
@@ -194,6 +198,18 @@ from .types import (
     SportsEventDetail,
     SportsOdds,
     SportsOddsChange,
+    # SEC EDGAR
+    SecReactionStatus,
+    SecItem,
+    SecFilingCompany,
+    SecFiling,
+    SecReactionPoint,
+    SecReaction,
+    Hip3FilingMarket,
+    Hip3Filing,
+    SecFact,
+    SecCompanyMarket,
+    SecCompany,
     # Webhook types
     WebhookEventTypeParam,
     WebhookEventTypeMetric,
@@ -301,7 +317,7 @@ except ImportError:
     WS_CHANNELS = None  # type: ignore
     decode_lighter_payload = None  # type: ignore
 
-__version__ = "1.21.0"
+__version__ = "1.22.0"
 
 __all__ = [
     # Client
@@ -436,6 +452,18 @@ __all__ = [
     "SportsEventDetail",
     "SportsOdds",
     "SportsOddsChange",
+    # SEC EDGAR
+    "SecReactionStatus",
+    "SecItem",
+    "SecFilingCompany",
+    "SecFiling",
+    "SecReactionPoint",
+    "SecReaction",
+    "Hip3FilingMarket",
+    "Hip3Filing",
+    "SecFact",
+    "SecCompanyMarket",
+    "SecCompany",
     # Webhook Signature Verification
     "WebhookVerifier",
     "WebhookEvent",
