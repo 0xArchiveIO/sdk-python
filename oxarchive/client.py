@@ -57,7 +57,7 @@ class Client:
     across venues, and each venue's odds for an event, current or over a
     window).
 
-    SEC EDGAR: `client.sec` (filings with exact acceptance times, XBRL
+    SEC EDGAR: `client.sec` (filings with acceptance times to the second, XBRL
     financial facts as known at any past time, and companies), and
     `client.hyperliquid.hip3.filings` (filings of companies with a HIP-3
     market, with each perp's reaction). Build and above.

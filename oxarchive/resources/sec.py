@@ -1,8 +1,8 @@
 """SEC EDGAR filings and XBRL financial facts. Build and above.
 
-``client.sec`` lists every company's filings with each filing's exact
-acceptance time, reads a company's reported XBRL values as they were known at
-any past time, and finds companies by CIK, ticker or name.
+``client.sec`` lists SEC EDGAR filings from 1980, each with its acceptance
+time to the second, reads a company's reported XBRL values as they were known
+at any past time, and finds companies by CIK, ticker or name.
 ``client.hyperliquid.hip3.filings`` lists the filings of companies with a
 HIP-3 market, each with what the perp did after it. Source: SEC EDGAR.
 """
@@ -118,12 +118,13 @@ def _filings_params(
 
 
 class SecFilingsResource:
-    """Every company's SEC EDGAR filings, as ``client.sec.filings``.
+    """SEC EDGAR filings from 1980, each with its acceptance time to the
+    second, as ``client.sec.filings``.
 
-    One record per filing with every filer, its form, its Form 8-K items,
-    its acceptance time to the second (UTC) and when 0xArchive first held it
-    (``observed_at``), newest first by acceptance time. Filings from
-    1980-01-02 05:00 UTC, the first acceptance time in SEC's archive.
+    One record per filing with its filers, its form, its Form 8-K items, its
+    acceptance time to the second (UTC) and ``observed_at``, newest first by
+    acceptance time. Filings from 1980-01-02 05:00 UTC, the first acceptance
+    time in SEC's archive.
 
     Example:
         >>> page = client.sec.filings.list(ticker="NVDA", form="8-K", items="2.02")
@@ -218,7 +219,7 @@ class SecFilingsResource:
         end: Optional[Timestamp] = None,
         limit: Optional[int] = None,
     ) -> Iterator[SecFiling]:
-        """Yield every filing in the window, newest first, following
+        """Yield the filings in the window, newest first, following
         ``next_cursor``.
 
         When ``end`` is omitted it is fixed to the current time before the
@@ -270,8 +271,9 @@ class SecFactsResource:
 
     One value per period (taxonomy, unit, period start and end) of one
     concept. With ``as_of``, only values from filings accepted by then, the
-    latest per period: before a restatement the first-reported value, after
-    it the restated one, so a backtest sees what was known. Facts from
+    latest per period: before a later filing restates or revises a value,
+    the first-reported value; after, the new one, so a backtest sees what was
+    known. Facts from
     2009-04-15, the first filing date in SEC's XBRL archive; the values
     reported cover earlier periods too.
 
@@ -414,8 +416,8 @@ class SecCompaniesResource:
 class SecResource:
     """SEC EDGAR filings and XBRL financial facts, as ``client.sec``.
 
-    - ``filings``: every company's filings with each filing's exact
-      acceptance time, newest first; one filing by accession number.
+    - ``filings``: SEC EDGAR filings from 1980, each with its acceptance
+      time to the second, newest first; one filing by accession number.
     - ``facts``: a company's reported XBRL values, one per period, as known
       at any past time (``as_of``).
     - ``companies``: companies by CIK, ticker or name, with their Hyperliquid
@@ -432,7 +434,7 @@ class SecResource:
 
     def __init__(self, http: HttpClient, base_path: str = SEC_PATH) -> None:
         self.filings = SecFilingsResource(http, base_path)
-        """Every company's filings, and one filing by accession number."""
+        """SEC EDGAR filings, and one filing by accession number."""
 
         self.facts = SecFactsResource(http, base_path)
         """A company's reported XBRL values, as known at any past time."""
@@ -559,7 +561,7 @@ class Hip3FilingsResource:
         end: Optional[Timestamp] = None,
         limit: Optional[int] = None,
     ) -> Iterator[Hip3Filing]:
-        """Yield every filing in the window, newest first, following
+        """Yield the filings in the window, newest first, following
         ``next_cursor``.
 
         When ``end`` is omitted it is fixed to the current time before the

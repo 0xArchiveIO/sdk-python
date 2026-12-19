@@ -5622,14 +5622,15 @@ class SecFilingCompany(BaseModel):
 
 
 class SecFiling(_ApiRecord):
-    """One SEC EDGAR filing with every filer, from
+    """One SEC EDGAR filing with its filers, from
     ``client.sec.filings.list()`` or ``client.sec.filings.get()``.
 
     ``accepted_at`` is when EDGAR accepted the filing, to the second, in UTC.
-    ``observed_at`` is when 0xArchive first held it; for a filing loaded from
-    SEC's archive it equals ``accepted_at``. Each time has its Unix
-    millisecond twin (``*_ms``) and is ``None`` where it is not known, never 0.
-    Source: SEC EDGAR.
+    For filings the live poll catches, ``observed_at`` is when 0xArchive first
+    held them; for filings loaded from SEC's archive it equals
+    ``accepted_at`` (see ``observed_at``). Each time has its Unix millisecond
+    twin (``*_ms``) and is ``None`` where it is not known, never 0. Source:
+    SEC EDGAR.
     """
 
     model_config = ConfigDict(extra="allow")
@@ -5646,8 +5647,9 @@ class SecFiling(_ApiRecord):
     other forms."""
 
     accepted_at: Optional[datetime] = None
-    """When EDGAR accepted the filing (UTC, to the second). Filings before
-    2001 carry SEC's placeholder, midnight Eastern."""
+    """When EDGAR accepted the filing (UTC, to the second). Filings accepted
+    before 2002-04-29 carry SEC's placeholder acceptance time, midnight
+    Eastern."""
 
     accepted_at_ms: Optional[int] = None
     """``accepted_at`` in Unix milliseconds."""
@@ -5659,15 +5661,17 @@ class SecFiling(_ApiRecord):
     """The period the filing reports on; ``None`` when SEC gives none."""
 
     observed_at: Optional[datetime] = None
-    """When 0xArchive first held the filing. Equals ``accepted_at`` for
-    filings loaded from SEC's archive; seconds after it for filings seen
-    live."""
+    """For filings the live poll catches, when 0xArchive first held them.
+    For filings loaded from SEC's archive (everything accepted before
+    2026-12-18 22:30 UTC), it equals ``accepted_at`` and does not mark when
+    0xArchive held the filing; filings the nightly refresh adds carry the
+    refresh time."""
 
     observed_at_ms: Optional[int] = None
     """``observed_at`` in Unix milliseconds."""
 
     companies: list[SecFilingCompany] = Field(default_factory=list)
-    """Every filer, by CIK. A Form 4 lists the insider and the issuer."""
+    """The filers, by CIK. A Form 4 lists the insider and the issuer."""
 
     primary_document: Optional[str] = None
     """The primary document's file name. ``None`` until known: a filing seen
@@ -5793,9 +5797,10 @@ class SecFact(BaseModel):
     ``client.sec.facts.history()``.
 
     With ``as_of``, the value is the latest report from filings accepted by
-    then: before a restatement the first-reported value, after it the
-    restated one. ``first_value``, ``first_accession`` and ``reports`` show
-    whether the period was restated. Source: SEC EDGAR.
+    then: before a later filing restates or revises it, the first-reported
+    value; after, the new one. ``first_value``, ``first_accession`` and
+    ``reports`` show whether the period was reported again with another
+    value. Source: SEC EDGAR.
     """
 
     model_config = ConfigDict(extra="allow")

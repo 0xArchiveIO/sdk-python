@@ -15,8 +15,8 @@ SEC EDGAR filings and XBRL financial facts. Source: SEC EDGAR.
 - `client.sec`, with three resources and an `a`-prefixed async twin for
   every method:
   - `filings.list(cik=... | ticker=... | market=..., form=..., items=...,
-    start=..., end=..., cursor=..., limit=...)`: every company's filings,
-    one record per filing with every filer, newest first by acceptance time,
+    start=..., end=..., cursor=..., limit=...)`: SEC EDGAR filings from
+    1980, one record per filing with its filers, newest first by acceptance time,
     as a `CursorResponse` of `SecFiling`; `filings.iterate()` follows every
     page. `filings.get(accession)`: one filing (`SecFiling`, with
     `response_meta`).
@@ -24,8 +24,9 @@ SEC EDGAR filings and XBRL financial facts. Source: SEC EDGAR.
     end=..., as_of=...)`: a company's reported values of one XBRL concept,
     one per period, as a `CursorResponse` of `SecFact` (never paged;
     `meta.as_of`). With `as_of`, only values from filings accepted by then:
-    before a restatement the first-reported value, after it the restated
-    one, with `first_value`, `first_accession` and `reports`.
+    before a later filing restates or revises a value, the first-reported
+    value; after, the new one, with `first_value`, `first_accession` and
+    `reports`.
   - `companies.list(q=..., limit=...)`: companies by CIK, ticker or name,
     with their tickers, exchanges, SIC code, former names and Hyperliquid
     markets (`SecCompany`).
@@ -42,11 +43,15 @@ SEC EDGAR filings and XBRL financial facts. Source: SEC EDGAR.
   `SecCompany`, `SecCompanyMarket` and the literal `SecReactionStatus`.
 
 Filings start at 1980-01-02 05:00 UTC, the first acceptance time in SEC's
-archive (filings before 2001 carry SEC's placeholder, midnight Eastern); XBRL
+archive (filings accepted before 2002-04-29 carry SEC's placeholder
+acceptance time, midnight Eastern); XBRL
 facts at filings dated 2009-04-15; HIP-3 filings at 2026-02-16 16:57 UTC, the
 first HIP-3 order book. `accepted_at` is EDGAR's acceptance time to the
-second and `observed_at` when 0xArchive first held the filing, each with its
-`*_ms` twin and `None` where unknown. A reaction price is `None`, never 0,
+second, each with its `*_ms` twin and `None` where unknown. For filings the
+live poll catches, `observed_at` is when 0xArchive first held them; for
+filings loaded from SEC's archive (everything accepted before 2026-12-18
+22:30 UTC) it equals `accepted_at` and does not mark when 0xArchive held the
+filing, and filings the nightly refresh adds carry the refresh time. A reaction price is `None`, never 0,
 where the book had no mid within 15 minutes before the point or the point has
 not passed. `form` and `items` take one value or a list; more than one of
 `cik`, `ticker` and `market`, a `limit` outside 1 to 200 (1 to 100 on

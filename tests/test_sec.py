@@ -5,7 +5,8 @@ tests check the exact path and query the SDK sends as well as how it parses
 the answer. The response bodies are shaped like the API's JSON for these
 routes (version 2026-10-01), field for field. The filings are SEC's own
 records (NVIDIA's earnings 8-K for its third quarter of fiscal 2027, and its
-10-Qs of 2016, whose second restated the first quarter's net income); the
+10-Qs of 2016, whose third-quarter report revised the first quarter's net
+income, a retrospective accounting change); the
 HIP-3 reaction is xyz:NVDA's order book mid at each point.
 """
 
@@ -99,7 +100,8 @@ EARNINGS_8K: dict[str, Any] = {
     "index_url": f"{ARCHIVE}/1045810/000104581026000088/0001045810-26-000088-index.htm",
 }
 
-# An insider's Form 3: two filers, no items, a null XBRL flag and no observed_at.
+# An insider's Form 3 (the insider's name left out): two filers, no items, a null
+# XBRL flag and no observed_at.
 FORM_3: dict[str, Any] = {
     "accession": "0001197649-26-000015",
     "form": "3",
@@ -112,7 +114,7 @@ FORM_3: dict[str, Any] = {
     "observed_at_ms": None,
     "companies": [
         {"cik": 1045810, "name": "NVIDIA CORP"},
-        {"cik": 1197649, "name": "HUANG JEN HSUN"},
+        {"cik": 1197649, "name": "REPORTING PERSON"},
     ],
     "primary_document": "xslF345X06/wk-form3_1796262602.xml",
     "size_bytes": 19863,
@@ -170,7 +172,9 @@ REACTION_FINAL: dict[str, Any] = {
     "at": _point(ACCEPTED, 160.36, ACCEPTED, with_move=False),
     "5m": _point("2026-11-17T21:25:51.000Z", 158.785, "2026-11-17T21:25:51.000Z", -0.98),
     "1h": _point("2026-11-17T22:20:51.000Z", 157.97, "2026-11-17T22:20:51.000Z", -1.49),
-    "24h": _point("2026-11-18T21:20:51.000Z", 151.455, "2026-11-18T21:20:51.000Z", -5.55),
+    "24h": _point(
+        "2026-11-18T21:20:51.000Z", 151.45499999999998, "2026-11-18T21:20:51.000Z", -5.55
+    ),
     "next_open": _point("2026-11-18T14:30:00.000Z", 159.215, "2026-11-18T14:30:00.000Z", -0.71),
     "measured_at": "2026-11-18T21:21:53.000Z",
 }
@@ -204,7 +208,8 @@ NVDA_COMPANY: dict[str, Any] = {
 }
 
 # NVIDIA's net income for the quarter ended 2016-05-01, first reported in the
-# 10-Q of 2016-05-25, restated in the 10-Q of 2016-11-22.
+# 10-Q of 2016-05-25, revised in the 10-Q of 2016-11-22 (a retrospective
+# accounting change).
 FIRST_REPORT: dict[str, Any] = {
     "taxonomy": "us-gaap",
     "concept": "NetIncomeLoss",
@@ -225,7 +230,7 @@ FIRST_REPORT: dict[str, Any] = {
     "first_accession": "0001045810-16-000275",
 }
 
-RESTATED: dict[str, Any] = {
+REVISED: dict[str, Any] = {
     **FIRST_REPORT,
     "value": 208000000,
     "accession": "0001045810-16-000353",
@@ -451,7 +456,7 @@ def test_async_filings() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_facts_as_of_before_the_restatement_is_the_first_report() -> None:
+def test_facts_as_of_before_the_revision_is_the_first_report() -> None:
     as_of = "2016-11-22T21:00:00.000Z"
     client, api = mock_client(lambda p, q: envelope([FIRST_REPORT], as_of=as_of))
 
@@ -486,8 +491,8 @@ def test_facts_as_of_before_the_restatement_is_the_first_report() -> None:
     assert fact.frame is None and fact.fy == 2017 and fact.fp == "Q1"
 
 
-def test_facts_after_the_restatement_show_the_first_value() -> None:
-    client, _ = mock_client(lambda p, q: envelope([RESTATED], as_of="2016-11-23T00:00:00.000Z"))
+def test_facts_after_the_revision_show_the_first_value() -> None:
+    client, _ = mock_client(lambda p, q: envelope([REVISED], as_of="2016-11-23T00:00:00.000Z"))
 
     fact = client.sec.facts.history(
         cik=1045810, concept="NetIncomeLoss", as_of=ms("2016-11-23T00:00:00Z")
@@ -530,7 +535,7 @@ def test_facts_over_the_report_cap_are_refused() -> None:
 
 
 def test_async_facts() -> None:
-    client, _ = mock_client(lambda p, q: envelope([RESTATED]))
+    client, _ = mock_client(lambda p, q: envelope([REVISED]))
 
     facts = asyncio.run(client.sec.facts.ahistory(ticker="NVDA", concept="NetIncomeLoss"))
 
@@ -600,7 +605,7 @@ def test_hip3_filings_carry_each_markets_reaction() -> None:
     assert r.at.mid == 160.36 and r.at.move_pct is None
     assert (r.after_5m.mid, r.after_5m.move_pct) == (158.785, -0.98)
     assert (r.after_1h.mid, r.after_1h.move_pct) == (157.97, -1.49)
-    assert (r.after_24h.mid, r.after_24h.move_pct) == (151.455, -5.55)
+    assert (r.after_24h.mid, r.after_24h.move_pct) == (151.45499999999998, -5.55)
     assert r.next_open.time == utc("2026-11-18T14:30:00Z") and r.next_open.move_pct == -0.71
     # The API's keys come back with by_alias.
     dumped = r.model_dump(by_alias=True)

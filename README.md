@@ -23,7 +23,7 @@ Pull Hyperliquid and Lighter market data into Python as typed objects: order boo
 - **Live and replay.** WebSocket streaming and historical replay with `pip install "oxarchive[websocket]"`.
 - **Typed.** Pydantic models for every response, shipped with `py.typed`.
 - **Sports odds across venues.** Moneyline, spread and total prices for each game, matched across venues into one event, now, at any instant or every recorded change over a window. See [Sports Odds](#sports-odds).
-- **SEC filings next to the perp.** Every SEC EDGAR filing with its acceptance time to the second, each company's reported XBRL values as known at any past time, and for companies with a HIP-3 market the perp's mid at acceptance, +5 minutes, +1 hour, +24 hours and the next open. See [SEC EDGAR Filings](#sec-edgar-filings).
+- **SEC filings next to the perp.** SEC EDGAR filings from 1980, each with its acceptance time to the second; companies' reported XBRL values as known at any past time; and for companies with a HIP-3 market the perp's mid at acceptance, +5 minutes, +1 hour, +24 hours and the next open. See [SEC EDGAR Filings](#sec-edgar-filings).
 - **Why the market traded.** Trade intent, USDC flows into and out of HyperCore, breadth above the n-day moving average, a positioning cross-section of every perp and the momentum factor, on the Build plan and above.
 
 ## Installation
@@ -1715,7 +1715,7 @@ async for event in client.sports.events.aiterate(league="nba"):
 
 ### SEC EDGAR Filings
 
-Every company filing in SEC EDGAR's electronic archive, with its exact acceptance time, each company's reported XBRL financial values as they were known at any past time, and, for companies with a HIP-3 market, what the perp did after each filing. Source: SEC EDGAR. 0xArchive is not affiliated with or endorsed by the SEC.
+SEC EDGAR filings from 1980, each with its acceptance time to the second; companies' reported XBRL financial values as they were known at any past time; and, for companies with a HIP-3 market, what the perp did after each filing. Source: SEC EDGAR. 0xArchive is not affiliated with or endorsed by the SEC.
 
 ```python
 # NVIDIA's earnings 8-Ks (item 2.02: Results of Operations and Financial Condition)
@@ -1727,7 +1727,7 @@ for filing in page.data:
 filing = client.sec.filings.get("0001045810-26-000088")
 print(filing.accepted_at)  # 2026-11-17 21:20:51+00:00 (16:20:51 ET)
 
-# Every filing in a window, following the cursor (default window: the last 30 days)
+# The filings in a window, following the cursor (default window: the last 30 days)
 for filing in client.sec.filings.iterate(form=["10-K", "10-Q"], start="2026-11-01", end="2026-12-01"):
     print(filing.companies[0].name, filing.form, filing.filed_date)
 
@@ -1740,7 +1740,7 @@ for filing in page.data:
             print(market.symbol, r.at.mid, r.after_5m.move_pct, r.after_1h.move_pct,
                   r.after_24h.move_pct, r.next_open.move_pct, r.status)
 
-# Net income as known before and after a restatement
+# NVIDIA's net income for the quarter ended 2016-05-01, as known before and after a later 10-Q revised it
 before = client.sec.facts.history(
     ticker="NVDA", concept="us-gaap:NetIncomeLoss", unit="USD",
     start="2016-04-01", end="2016-05-31", as_of="2016-11-22T21:00:00Z",
@@ -1761,15 +1761,17 @@ page = await client.sec.filings.alist(market="xyz:NVDA")
 facts = await client.sec.facts.ahistory(cik=1045810, concept="Revenues")
 ```
 
+NVIDIA first reported net income of $196M for the quarter ended 2016-05-01 (10-Q accepted 2016-05-25); its Q3 10-Q (accepted 2016-11-22 21:29:33 UTC) reported the same quarter as $208M, a retrospective accounting change. With `as_of` before that filing the first figure comes back, after it the second.
+
 The NVIDIA 8-K above was accepted at 21:20:51 UTC on 2026-11-17, after the US close. xyz:NVDA's order book mid moved from 160.36 at acceptance to 158.785 five minutes later (-0.98%), 157.97 after an hour (-1.49%), 159.215 at the next open (-0.71%) and 151.455 after 24 hours (-5.55%).
 
-- **Filings.** One record per filing with every filer (a Form 4 lists the insider and the issuer), its form, its Form 8-K items with SEC's titles, `accepted_at` (when EDGAR accepted it, to the second, UTC), `filed_date`, `period_of_report`, and links to the primary document (`url`) and the filing's index page (`index_url`) on sec.gov. `observed_at` is when 0xArchive first held the filing: seconds after `accepted_at` for a filing seen live, equal to it for a filing loaded from SEC's archive. `primary_document`, `size_bytes`, `is_xbrl` and `is_inline_xbrl` are `None` on a filing seen live until the nightly refresh completes it. Filter by one of `cik`, `ticker` (resolved to the company's CIK) or `market` (a Hyperliquid market such as `xyz:NVDA`, resolved through 0xArchive's curated company map), and by `form` and `items`; `form` and `items` take one value or a list of up to 20. Newest first by acceptance time.
+- **Filings.** One record per filing with its filers (a Form 4 lists the insider and the issuer), its form, its Form 8-K items with SEC's titles, `accepted_at` (when EDGAR accepted it, to the second, UTC), `filed_date`, `period_of_report`, and links to the primary document (`url`) and the filing's index page (`index_url`) on sec.gov. For filings loaded from SEC's archive (everything accepted before 2026-12-18 22:30 UTC), `observed_at` equals `accepted_at` and does not mark when 0xArchive held it; filings the nightly refresh adds carry the refresh time. For filings the live poll catches it is when 0xArchive first held them. `primary_document`, `size_bytes`, `is_xbrl` and `is_inline_xbrl` are `None` on a filing seen live until the nightly refresh completes it. Filter by one of `cik`, `ticker` (resolved to the company's CIK) or `market` (a Hyperliquid market such as `xyz:NVDA`, resolved through 0xArchive's curated company map), and by `form` and `items`; `form` and `items` take one value or a list of up to 20. Newest first by acceptance time.
 - **HIP-3 reactions.** `client.hyperliquid.hip3.filings` lists the filings of companies with a HIP-3 market, each with its markets (`symbol` keeps only that market) and each market's `reaction`: the order book's mid at acceptance (`at`) and at +5 minutes, +1 hour, +24 hours and the next regular US open at 09:30 ET (`after_5m`, `after_1h`, `after_24h`, `next_open`; the API's keys are `5m`, `1h`, `24h`), with `move_pct` from acceptance in percent. Each mid is the book's latest at or before its point, no older than 15 minutes; otherwise, or while the point has not passed, `mid` is `None`, never 0. `status` is `measuring` until every point has passed, then `final`, and `reaction` is `None` until the filing has been measured. A market maps to a company by CIK through the curated map: `xyz:CL` is crude oil, not Colgate, and raises `not_found`.
-- **Point-in-time facts.** `facts.history()` returns one value per period (taxonomy, unit, period start and end) of one concept, ordered by period end. With `as_of`, only values from filings accepted by then count, the latest per period: before a restatement the first-reported value, after it the restated one, so a backtest sees what was known. `first_value`, `first_accession` and `reports` show whether a period was restated. `start` and `end` bound the period end (the UTC date counts). `concept` takes a name (`Revenues`) or a taxonomy and name (`us-gaap:Revenues`). The response is never paged; a call that would read more than 20,000 reports is refused with `invalid_parameter` (pass `unit`, or narrow `start` and `end`).
-- **Coverage.** Filings from 1980-01-02 05:00 UTC, the first acceptance time in SEC's archive; filings before 2001 carry SEC's placeholder acceptance time, midnight Eastern. XBRL facts from filings dated 2009-04-15 on; the values they report cover earlier periods too. HIP-3 filings from 2026-02-16 16:57 UTC, the first HIP-3 order book; a window starting earlier sets `meta.coverage_from` and `meta.notice`, and the earlier filings of these companies are on `client.sec.filings`. Without a company filter, a filings list covers the last 30 days by default; with one, the whole archive.
+- **Point-in-time facts.** `facts.history()` returns one value per period (taxonomy, unit, period start and end) of one concept, ordered by period end. With `as_of`, only values from filings accepted by then count, the latest per period: before a later filing restates or revises a value, the first-reported value; after, the new one, so a backtest sees what was known. `first_value`, `first_accession` and `reports` show whether a period was reported again with another value. `start` and `end` bound the period end (the UTC date counts). `concept` takes a name (`Revenues`) or a taxonomy and name (`us-gaap:Revenues`). The response is never paged; a call that would read more than 20,000 reports is refused with `invalid_parameter` (pass `unit`, or narrow `start` and `end`).
+- **Coverage.** Filings from 1980-01-02 05:00 UTC, the first acceptance time in SEC's archive; filings accepted before 2002-04-29 carry SEC's placeholder acceptance time, midnight Eastern. XBRL facts from filings dated 2009-04-15 on; the values they report cover earlier periods too. HIP-3 filings from 2026-02-16 16:57 UTC, the first HIP-3 order book; a window starting earlier sets `meta.coverage_from` and `meta.notice`, and the earlier filings of these companies are on `client.sec.filings`. Without a company filter, a filings list covers the last 30 days by default; with one, the whole archive.
 - **Paging.** `filings.list()` and `hip3.filings.list()` page up to 200 filings (default 50). While `has_more` is `True`, pass `next_cursor` back as `cursor` with the same arguments, `start` and `end` included; `iterate()` fixes `end` before the first request and follows every page. `companies.list()` returns up to 100 companies (default 20); without `q`, the companies that have a Hyperliquid market.
 - **Errors.** An unknown ticker, a market that is not a company and an accession number that is not held raise `OxArchiveError` with `error_code` `not_found`. A malformed cursor raises `invalid_cursor`. `get()` checks the accession number's form (`0001045810-26-000088`) before sending; passing more than one of `cik`, `ticker` and `market`, or a `limit` outside its range (1 to 200 for filings, 1 to 100 for companies), raises `ValueError`.
-- **Webhooks.** The `sec.filing` event type delivers each filing seconds after EDGAR accepts it, with `data.filing` in the same shape as `filings.get()`, filtered by `form`, `items`, `cik`, `ticker` or `market`. `client.webhooks.event_types()` lists it with its filters. See [Webhooks](#webhooks).
+- **Webhooks.** The `sec.filing` event type delivers each filing usually within a minute of acceptance (a filing the live poll misses is added by the nightly refresh, and the webhook delivers it then), with `data.filing` in the same shape as `filings.get()`, filtered by `form`, `items`, `cik`, `ticker` or `market`. `client.webhooks.event_types()` lists it with its filters. See [Webhooks](#webhooks).
 - **Plans and credits.** Included with the Build, Pro, Scale and Enterprise plans; a Free key raises `PlanRequiredError`. Each call costs 1 credit.
 
 ### Data Quality Monitoring
