@@ -7,7 +7,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-## [1.22.0] - Unreleased
+## [1.22.0] - 2026-12-19
 
 SEC EDGAR filings and XBRL financial facts. Source: SEC EDGAR.
 
