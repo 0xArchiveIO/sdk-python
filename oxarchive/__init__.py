@@ -20,8 +20,9 @@ two deployments: mainnet and Robinhood Chain.
   coverage, events, and each venue's odds for an event, current or over a window
 - SEC EDGAR filings and XBRL financial facts on client.sec (filings, facts,
   companies) and the filings of companies with a HIP-3 market, each with the
-  perp's reaction, on client.hyperliquid.hip3.filings. Build and above.
-  Source: SEC EDGAR.
+  perp's reaction, on client.hyperliquid.hip3.filings, and the text of each
+  filing's documents (client.sec.filings.documents and document_text). Build
+  and above. Source: SEC EDGAR.
 - Build-and-above datasets on Hyperliquid core and HIP-3: trade intent
   (client.hyperliquid.trade_intent), USDC flows (client.hyperliquid.usdc_flows),
   breadth above the n-day moving average (client.hyperliquid.breadth_ma),
@@ -210,6 +211,11 @@ from .types import (
     SecFact,
     SecCompanyMarket,
     SecCompany,
+    SecDocumentFormat,
+    SecDocumentMarkup,
+    SecTextOmitted,
+    SecDocument,
+    SecDocumentText,
     # Webhook types
     WebhookEventTypeParam,
     WebhookEventTypeMetric,
@@ -317,7 +323,7 @@ except ImportError:
     WS_CHANNELS = None  # type: ignore
     decode_lighter_payload = None  # type: ignore
 
-__version__ = "1.22.0"
+__version__ = "1.23.0"
 
 __all__ = [
     # Client
@@ -464,6 +470,11 @@ __all__ = [
     "SecFact",
     "SecCompanyMarket",
     "SecCompany",
+    "SecDocumentFormat",
+    "SecDocumentMarkup",
+    "SecTextOmitted",
+    "SecDocument",
+    "SecDocumentText",
     # Webhook Signature Verification
     "WebhookVerifier",
     "WebhookEvent",

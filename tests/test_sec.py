@@ -28,12 +28,16 @@ from oxarchive import (
     PlanRequiredError,
     ResponseMeta,
     SecCompany,
+    SecDocument,
+    SecDocumentText,
     SecFact,
     SecFiling,
     SecReaction,
 )
 from oxarchive.resources.sec import (
     SEC_COMPANIES_MAX_LIMIT,
+    SEC_DOCUMENT_TEXT_MAX_LIMIT,
+    SEC_DOCUMENT_TEXT_MIN_LIMIT,
     SEC_FACTS_MAX_REPORTS,
     SEC_FILINGS_DEFAULT_LIMIT,
     SEC_FILINGS_MAX_LIMIT,
@@ -763,5 +767,268 @@ def test_the_sec_types_are_exported() -> None:
         "SecFact",
         "SecCompany",
         "SecCompanyMarket",
+        "SecDocument",
+        "SecDocumentText",
+        "SecDocumentFormat",
+        "SecDocumentMarkup",
+        "SecTextOmitted",
     ]:
         assert name in oxarchive.__all__ and hasattr(oxarchive, name)
+
+
+# ---------------------------------------------------------------------------
+# client.sec.filings documents and text
+# ---------------------------------------------------------------------------
+
+# The documents of NVIDIA's 8-K 0001045810-26-000088 as the API lists them.
+# Types, file names, markup, sizes, text lengths and the reasons a text is not
+# held are the filing's own; original_length is illustrative.
+FOLDER = f"{ARCHIVE}/1045810/000104581026000088"
+_DOCS = [
+    (1, "8-K", "nvda-20261117.htm", "8-K", "html", 26826, 4347, None),
+    (2, "EX-99.1", "q3fy27pr.htm", "EX-99.1", "html", 347955, 25330, None),
+    (3, "EX-99.2", "q3fy27cfocommentary.htm", "EX-99.2", "html", 251345, 21038, None),
+    (4, "EX-99.3", "supplementalfinancialinfor.htm", "EX-99.3", "html", 240440, 12037, None),
+    (
+        5,
+        "EX-101.SCH",
+        "nvda-20261117.xsd",
+        "XBRL TAXONOMY EXTENSION SCHEMA DOCUMENT",
+        None,
+        2140,
+        0,
+        "xbrl",
+    ),
+    (
+        6,
+        "EX-101.LAB",
+        "nvda-20261117_lab.xml",
+        "XBRL TAXONOMY EXTENSION LABEL LINKBASE DOCUMENT",
+        None,
+        22418,
+        0,
+        "xbrl",
+    ),
+    (
+        7,
+        "EX-101.PRE",
+        "nvda-20261117_pre.xml",
+        "XBRL TAXONOMY EXTENSION PRESENTATION LINKBASE DOCUMENT",
+        None,
+        13341,
+        0,
+        "xbrl",
+    ),
+    (8, "GRAPHIC", "nvdalogoa19.jpg", "NVDA LOGO", None, 18540, 0, "attachment"),
+    (10, "XML", "R1.htm", None, None, 38110, 0, "xbrl"),
+    (11, "XML", "report.css", None, None, 2652, 0, "xbrl"),
+    (12, "XML", "Show.js", None, None, 973, 0, "xbrl"),
+    (14, "XML", "FilingSummary.xml", None, None, 1708, 0, "xbrl"),
+    (16, "JSON", "MetaLinks.json", None, None, 17610, 0, "xbrl"),
+    (17, "ZIP", "0001045810-26-000088-xbrl.zip", None, None, 72253, 0, "attachment"),
+    (18, "XML", "nvda-20261117_htm.xml", "EXTRACTED XBRL INSTANCE DOCUMENT", None, 2724, 0, "xbrl"),
+]
+DOCUMENTS: list[dict[str, Any]] = [
+    {
+        "accession": "0001045810-26-000088",
+        "seq": seq,
+        "type": doc_type,
+        "filename": filename,
+        "description": description,
+        "markup": markup,
+        "size": size,
+        "text_available": omitted is None,
+        "text_length": text_length,
+        "original_length": size if omitted is None else 0,
+        "text_truncated": False,
+        "text_omitted": omitted,
+        "url": f"{FOLDER}/{filename}",
+    }
+    for seq, doc_type, filename, description, markup, size, text_length, omitted in _DOCS
+]
+
+# The first 160 characters of the press release's text (EX-99.1). The bodies
+# below are shortened to them: nothing past them is reproduced.
+RELEASE_START = (
+    "NVIDIA Announces Financial Results for Third Quarter Fiscal 2027\n"
+    "•Revenue of $115.8 billion, up 103% from a year ago\n"
+    "•Data Center revenue of $107.6 billion, up "
+)
+
+
+def _text_body(offset: int, text: str, total: int, fmt: str = "text") -> dict[str, Any]:
+    end = offset + len(text)
+    data = {
+        "accession": "0001045810-26-000088",
+        "seq": 2,
+        "type": "EX-99.1",
+        "filename": "q3fy27pr.htm",
+        "description": "EX-99.1",
+        "markup": "html",
+        "format": fmt,
+        "text": text,
+        "offset": offset,
+        "length": len(text),
+        "text_length": total,
+        "text_truncated": False,
+        "url": f"{FOLDER}/q3fy27pr.htm",
+    }
+    next_cursor = f"c{end}" if end < total else None
+    return _page(data, next_cursor=next_cursor)  # type: ignore[arg-type]
+
+
+def test_documents_list_every_document_and_why_text_is_not_held() -> None:
+    client, api = mock_client(lambda p, q: envelope(DOCUMENTS))
+
+    docs = client.sec.filings.documents("0001045810-26-000088")
+
+    assert api.calls == [("/v1/sec/filings/0001045810-26-000088/documents", {})]
+    assert docs.next_cursor is None and docs.has_more is False
+    assert [d.seq for d in docs.data] == [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 14, 16, 17, 18]
+    release = docs.data[1]
+    assert isinstance(release, SecDocument)
+    assert (release.type, release.filename, release.markup) == ("EX-99.1", "q3fy27pr.htm", "html")
+    assert (release.text_available, release.text_length, release.text_omitted) == (
+        True,
+        25330,
+        None,
+    )
+    assert release.url == f"{FOLDER}/q3fy27pr.htm"
+    logo = docs.data[7]
+    assert (logo.type, logo.text_available, logo.text_omitted, logo.markup) == (
+        "GRAPHIC",
+        False,
+        "attachment",
+        None,
+    )
+    held = [d.seq for d in docs.data if d.text_available]
+    assert held == [1, 2, 3, 4]
+    assert {d.text_omitted for d in docs.data if not d.text_available} == {"xbrl", "attachment"}
+    assert docs.data[8].description is None
+
+
+def test_a_filing_whose_text_is_not_held_is_an_empty_list_with_a_notice() -> None:
+    notice = (
+        "The text of this filing is not held. New filings are read within about a minute of "
+        "acceptance, and every filing in SEC's daily feed archive, which starts on 1995-09-15 "
+        "(with some filings back to 1992) and has no files for 1996-04-01 to 1996-09-30. "
+        "SEC's own copy is at the filing's index page."
+    )
+    client, _ = mock_client(
+        lambda p, q: envelope([], notice=notice, coverage_from="1992-07-28T04:00:00.000Z")
+    )
+
+    # An illustrative filing from before the feed archive's oldest filing.
+    docs = client.sec.filings.documents("0000020405-91-000001")
+
+    assert docs.data == []
+    assert docs.meta is not None and docs.meta.notice == notice
+    assert docs.meta.coverage_from == utc("1992-07-28T04:00:00Z")
+
+
+def test_document_sends_format_limit_and_cursor() -> None:
+    client, api = mock_client(
+        lambda p, q: _text_body(int(q.get("cursor", "c0")[1:]), RELEASE_START, 25330)
+    )
+
+    page = client.sec.filings.document("0001045810-26-000088", 2, limit=1_000)
+    original = client.sec.filings.document(
+        "0001045810-26-000088", 2, format="original", cursor="c1000"
+    )
+
+    assert api.calls == [
+        ("/v1/sec/filings/0001045810-26-000088/documents/2", {"format": "text", "limit": "1000"}),
+        (
+            "/v1/sec/filings/0001045810-26-000088/documents/2",
+            {"format": "original", "cursor": "c1000"},
+        ),
+    ]
+    assert isinstance(page, CursorResponse)
+    text = page.data
+    assert isinstance(text, SecDocumentText)
+    assert text.text.startswith(
+        "NVIDIA Announces Financial Results for Third Quarter Fiscal 2027\n"
+    )
+    assert (text.offset, text.length, text.text_length) == (0, 160, 25330)
+    assert page.has_more is True and page.next_cursor == "c160"
+    assert original.data.offset == 1000
+
+
+def test_document_checks_format_limit_and_seq_before_sending() -> None:
+    client, _ = mock_client(_refuse)
+
+    with pytest.raises(ValueError, match="format must be one of original, text"):
+        client.sec.filings.document("0001045810-26-000088", 2, format="html")  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="limit must be between 1000 and 1000000"):
+        client.sec.filings.document("0001045810-26-000088", 2, limit=999)
+    with pytest.raises(ValueError, match="limit must be between 1000 and 1000000"):
+        client.sec.filings.document_text("0001045810-26-000088", 2, limit=1_000_001)
+    with pytest.raises(ValueError, match="seq"):
+        client.sec.filings.document("0001045810-26-000088", 0)
+    with pytest.raises(ValueError, match="seq"):
+        client.sec.filings.document("0001045810-26-000088", True)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="accession"):
+        client.sec.filings.documents("q3fy27pr.htm")
+    assert (SEC_DOCUMENT_TEXT_MIN_LIMIT, SEC_DOCUMENT_TEXT_MAX_LIMIT) == (1_000, 1_000_000)
+
+
+def test_document_text_joins_every_page() -> None:
+    # Three pages of the shortened text, to walk the cursor.
+    total = len(RELEASE_START)
+    cuts = [0, 64, 120, total]
+    pages = {
+        f"c{start}" if start else None: _text_body(start, RELEASE_START[start:end], total)
+        for start, end in zip(cuts, cuts[1:])
+    }
+    client, api = mock_client(lambda p, q: pages[q.get("cursor")])
+
+    whole = client.sec.filings.document_text("0001045810-26-000088", 2)
+
+    assert whole == RELEASE_START
+    assert [q.get("cursor") for _, q in api.calls] == [None, "c64", "c120"]
+    assert all(q["format"] == "text" for _, q in api.calls)
+
+    walked = list(client.sec.filings.iterate_document("0001045810-26-000088", 2))
+    assert [p.offset for p in walked] == [0, 64, 120]
+
+    async def run() -> tuple[str, list[int], Any]:
+        joined = await client.sec.filings.adocument_text("0001045810-26-000088", 2)
+        offsets = [
+            p.offset async for p in client.sec.filings.aiterate_document("0001045810-26-000088", 2)
+        ]
+        one = await client.sec.filings.adocument("0001045810-26-000088", 2, cursor="c64")
+        return joined, offsets, one
+
+    joined, offsets, one = asyncio.run(run())
+    assert joined == RELEASE_START and offsets == [0, 64, 120]
+    assert one.data.offset == 64 and one.next_cursor == "c120"
+
+
+def test_document_text_stops_on_a_repeated_cursor() -> None:
+    client, _ = mock_client(lambda p, q: _text_body(0, RELEASE_START[:64], 25330))
+
+    with pytest.raises(OxArchiveError) as e:
+        client.sec.filings.document_text("0001045810-26-000088", 2)
+
+    assert e.value.error_code == "internal_error"
+
+
+def test_a_document_without_text_is_not_found_naming_secs_copy() -> None:
+    message = (
+        "Document 8 of filing 0001045810-26-000088 has no text held (attachment: an image, PDF, "
+        f"spreadsheet or archive). SEC's copy: {FOLDER}/nvdalogoa19.jpg"
+    )
+    client, _ = mock_client(lambda p, q: _error(404, "not_found", message))
+
+    with pytest.raises(OxArchiveError) as e:
+        client.sec.filings.document_text("0001045810-26-000088", 8)
+
+    assert e.value.error_code == "not_found" and "nvdalogoa19.jpg" in e.value.message
+
+
+def test_async_documents() -> None:
+    client, _ = mock_client(lambda p, q: envelope(DOCUMENTS))
+
+    docs = asyncio.run(client.sec.filings.adocuments("0001045810-26-000088"))
+
+    assert len(docs.data) == 15

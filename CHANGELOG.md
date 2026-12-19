@@ -7,6 +7,44 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-19
+
+The text of SEC filings. Source: SEC EDGAR.
+
+### Added
+- `client.sec.filings.documents(accession)`: every document of a filing by
+  sequence (the filing itself, its exhibits and attachments), as a
+  `CursorResponse` of `SecDocument` (never paged): type, file name,
+  description, markup, size, whether its text is held (`text_available`),
+  its length in characters (`text_length`, `original_length`), why a text is
+  not held (`text_omitted`: `attachment`, `xbrl`, `data` or `empty`) and
+  SEC's own copy (`url`). A known filing whose text is not held yet is an
+  empty `data` with `meta.notice`.
+- `client.sec.filings.document(accession, seq, format=..., limit=...,
+  cursor=...)`: one page of a document's text, as a `CursorResponse` of
+  `SecDocumentText` (`text`, `offset`, `length`, `text_length`,
+  `text_truncated`). `format="text"` (the default) takes the markup out;
+  `format="original"` is the document as filed.
+- `client.sec.filings.document_text(accession, seq, format=..., limit=...)`:
+  the whole text, every page joined; `iterate_document()` yields the pages.
+  Async twins `adocuments`, `adocument`, `adocument_text` and
+  `aiterate_document`.
+- Types `SecDocument`, `SecDocumentText` and the literals
+  `SecDocumentFormat`, `SecDocumentMarkup` and `SecTextOmitted`; constants
+  `SEC_DOCUMENT_TEXT_MIN_LIMIT` and `SEC_DOCUMENT_TEXT_MAX_LIMIT`.
+
+Text is held for HTML, XML and plain-text documents. Filing text is being
+loaded from SEC's daily feed archive (1995-09-15 onward); coverage grows
+daily until complete. The floor is 1992-07-28 04:00 UTC, the oldest filing in
+that archive, which has no files for 1996-04-01 to 1996-09-30. The text of a
+new filing is held within about a minute of acceptance. A call returns up to
+`limit` characters (1,000 to 1,000,000, default 1,000,000); `limit`
+outside that range, a `format` other than `text` or `original`, a `seq`
+below 1 and a malformed accession number raise `ValueError` before sending.
+A document whose text is not held raises `not_found`, naming SEC's copy.
+Included with the Build, Pro, Scale and Enterprise plans; each call costs
+1 credit.
+
 ## [1.22.0] - 2026-12-19
 
 SEC EDGAR filings and XBRL financial facts. Source: SEC EDGAR.

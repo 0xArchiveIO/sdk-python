@@ -11,12 +11,23 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from typing import Any, AsyncIterator, Iterator, List, Optional, Union
+from typing import Any, AsyncIterator, Iterator, List, Optional, Union, cast
 
 from .._time import to_unix_ms
 from ..http import HttpClient
-from ..types import CursorResponse, Hip3Filing, SecCompany, SecFact, SecFiling, Timestamp, _record
-from ._paging import Params, afollow, fixed_end, follow, page_of
+from ..types import (
+    CursorResponse,
+    Hip3Filing,
+    SecCompany,
+    SecDocument,
+    SecDocumentFormat,
+    SecDocumentText,
+    SecFact,
+    SecFiling,
+    Timestamp,
+    _record,
+)
+from ._paging import Params, _repeated, afollow, fixed_end, follow, page_of
 
 SEC_PATH = "/v1/sec"
 """Where the SEC routes live."""
@@ -36,6 +47,15 @@ SEC_COMPANIES_MAX_LIMIT = 100
 SEC_FACTS_MAX_REPORTS = 20_000
 """Most reports one facts call reads. More is refused with
 ``invalid_parameter``: pass ``unit``, or narrow ``start`` and ``end``."""
+
+SEC_DOCUMENT_TEXT_MIN_LIMIT = 1_000
+"""Fewest characters of a document's text one call returns (``limit``)."""
+
+SEC_DOCUMENT_TEXT_MAX_LIMIT = 1_000_000
+"""Most characters of a document's text one call returns, and the default."""
+
+SEC_DOCUMENT_FORMATS = frozenset({"text", "original"})
+"""Values ``format`` accepts (see :data:`~oxarchive.SecDocumentFormat`)."""
 
 _ACCESSION = re.compile(r"^\d{10}-\d{2}-\d{6}$")
 
@@ -72,6 +92,34 @@ def _text(value: Any) -> Optional[str]:
         raise ValueError("cik must be a number or a string of digits")
     text = str(value).strip()
     return text or None
+
+
+def _seq(seq: int) -> int:
+    if isinstance(seq, bool) or not isinstance(seq, int) or not 1 <= seq <= 999_999:
+        raise ValueError(
+            "seq must be a document's sequence number (1, 2, ...) "
+            "from client.sec.filings.documents()"
+        )
+    return seq
+
+
+def _text_params(format: SecDocumentFormat, limit: Optional[int], cursor: Optional[str]) -> Params:
+    if format not in SEC_DOCUMENT_FORMATS:
+        raise ValueError("format must be one of original, text")
+    if limit is not None and (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or not SEC_DOCUMENT_TEXT_MIN_LIMIT <= limit <= SEC_DOCUMENT_TEXT_MAX_LIMIT
+    ):
+        raise ValueError(
+            f"limit must be between {SEC_DOCUMENT_TEXT_MIN_LIMIT} and {SEC_DOCUMENT_TEXT_MAX_LIMIT}"
+        )
+    return {"format": format, "limit": limit, "cursor": cursor}
+
+
+def _text_page(envelope: dict[str, Any]) -> CursorResponse[SecDocumentText]:
+    page = CursorResponse.from_envelope(envelope, SecDocumentText.model_validate(envelope["data"]))
+    return cast("CursorResponse[SecDocumentText]", page)
 
 
 def _company(cik: Optional[Cik], ticker: Optional[str], market: Optional[str]) -> Params:
@@ -131,12 +179,20 @@ class SecFilingsResource:
         >>> for filing in page.data:
         ...     print(filing.accepted_at, filing.form, [i.code for i in filing.items])
         >>> filing = client.sec.filings.get("0001045810-26-000088")
+        >>> docs = client.sec.filings.documents("0001045810-26-000088")
+        >>> release = client.sec.filings.document_text("0001045810-26-000088", 2)
     """
 
     def __init__(self, http: HttpClient, base_path: str = SEC_PATH) -> None:
         self._http = http
         self._base_path = base_path
         self._list_path = f"{base_path}/filings"
+
+    def _documents_path(self, accession: str) -> str:
+        return f"{self._base_path}/filings/{_accession(accession)}/documents"
+
+    def _document_path(self, accession: str, seq: int) -> str:
+        return f"{self._documents_path(accession)}/{_seq(seq)}"
 
     def _fetch(self, params: Params) -> CursorResponse[List[Any]]:
         return page_of(self._http.get(self._list_path, params=params), SecFiling)
@@ -272,6 +328,194 @@ class SecFilingsResource:
         """Async version of :meth:`get`."""
         data = await self._http.aget(f"{self._base_path}/filings/{_accession(accession)}")
         return _record(SecFiling, data)
+
+    # -----------------------------------------------------------------
+    # Documents: the filing's own text
+    # -----------------------------------------------------------------
+
+    def documents(self, accession: str) -> CursorResponse[List[SecDocument]]:
+        """List every document of a filing by sequence: the filing itself,
+        its exhibits and its attachments.
+
+        Each says whether its text is held (``text_available``), its length
+        in characters, and SEC's own copy (``url``). Text is held for HTML,
+        XML and plain-text documents; attachments (images, PDFs,
+        spreadsheets, archives), raw XBRL and asset-level data are listed
+        with ``text_omitted`` saying why. The text of a new filing is held
+        within about a minute of acceptance. Filing text is being loaded from
+        SEC's daily feed archive (1995-09-15 onward); coverage grows daily
+        until complete. The archive's oldest filing is from 1992-07-28, and it
+        has no files for 1996-04-01 to 1996-09-30.
+
+        The response is never paged (``next_cursor`` is ``None``). A known
+        filing whose text is not held is an empty ``data`` with
+        ``meta.notice`` saying why (and ``meta.coverage_from`` for a filing
+        before the archive). A filing that is not held raises
+        :class:`~oxarchive.OxArchiveError` with ``error_code``
+        ``"not_found"``.
+
+        Args:
+            accession: The accession number, for example
+                ``"0001045810-26-000088"``.
+
+        Raises:
+            PlanRequiredError: The key's plan does not include SEC documents.
+        """
+        return page_of(self._http.get(self._documents_path(accession)), SecDocument)
+
+    async def adocuments(self, accession: str) -> CursorResponse[List[SecDocument]]:
+        """Async version of :meth:`documents`."""
+        return page_of(await self._http.aget(self._documents_path(accession)), SecDocument)
+
+    def document(
+        self,
+        accession: str,
+        seq: int,
+        *,
+        format: SecDocumentFormat = "text",
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> CursorResponse[SecDocumentText]:
+        """Get one page of a document's text.
+
+        ``format="text"`` (the default) is the text with the markup taken
+        out: HTML as lines with table cells separated by tabs, XML (ownership
+        forms, 13F tables, fund reports) as ``path: value`` lines, plain-text
+        filings as filed. ``format="original"`` is the document as filed: its
+        HTML, XML or plain text. While ``has_more`` is ``True``, pass
+        ``next_cursor`` back as ``cursor`` with the same ``format``;
+        :meth:`document_text` joins every page for you.
+
+        A document whose text is not held (an attachment, raw XBRL,
+        asset-level data, an empty document) raises
+        :class:`~oxarchive.OxArchiveError` with ``error_code``
+        ``"not_found"``, naming SEC's copy.
+
+        Args:
+            accession: The accession number.
+            seq: The document's sequence number, from :meth:`documents`
+                (1 is the filing itself).
+            format: ``"text"`` (default) or ``"original"``.
+            limit: Characters per call, 1,000 to 1,000,000 (default
+                1,000,000).
+            cursor: The previous page's ``next_cursor``, passed back
+                unchanged.
+
+        Raises:
+            PlanRequiredError: The key's plan does not include SEC documents.
+        """
+        params = _text_params(format, limit, cursor)
+        return _text_page(self._http.get(self._document_path(accession, seq), params=params))
+
+    async def adocument(
+        self,
+        accession: str,
+        seq: int,
+        *,
+        format: SecDocumentFormat = "text",
+        limit: Optional[int] = None,
+        cursor: Optional[str] = None,
+    ) -> CursorResponse[SecDocumentText]:
+        """Async version of :meth:`document`."""
+        params = _text_params(format, limit, cursor)
+        data = await self._http.aget(self._document_path(accession, seq), params=params)
+        return _text_page(data)
+
+    def iterate_document(
+        self,
+        accession: str,
+        seq: int,
+        *,
+        format: SecDocumentFormat = "text",
+        limit: Optional[int] = None,
+    ) -> Iterator[SecDocumentText]:
+        """Yield every page of a document's text, following ``next_cursor``.
+
+        Each page is a :class:`~oxarchive.SecDocumentText`; its ``text``
+        starts at ``offset``. It stops only when a page has no cursor.
+        """
+        path = self._document_path(accession, seq)
+        query = _text_params(format, limit, None)
+
+        def pages() -> Iterator[SecDocumentText]:
+            params = dict(query)
+            while True:
+                page = _text_page(self._http.get(path, params=params))
+                yield page.data
+                cursor = page.next_cursor
+                if not cursor:
+                    return
+                if cursor == params.get("cursor"):
+                    raise _repeated(cursor, page)
+                params = {**params, "cursor": cursor}
+
+        return pages()
+
+    def aiterate_document(
+        self,
+        accession: str,
+        seq: int,
+        *,
+        format: SecDocumentFormat = "text",
+        limit: Optional[int] = None,
+    ) -> AsyncIterator[SecDocumentText]:
+        """Async version of :meth:`iterate_document`."""
+        path = self._document_path(accession, seq)
+        query = _text_params(format, limit, None)
+
+        async def pages() -> AsyncIterator[SecDocumentText]:
+            params = dict(query)
+            while True:
+                page = _text_page(await self._http.aget(path, params=params))
+                yield page.data
+                cursor = page.next_cursor
+                if not cursor:
+                    return
+                if cursor == params.get("cursor"):
+                    raise _repeated(cursor, page)
+                params = {**params, "cursor": cursor}
+
+        return pages()
+
+    def document_text(
+        self,
+        accession: str,
+        seq: int,
+        *,
+        format: SecDocumentFormat = "text",
+        limit: Optional[int] = None,
+    ) -> str:
+        """Get a document's whole text: every page of :meth:`document`,
+        joined.
+
+        Each call costs 1 credit, and a call returns up to ``limit``
+        characters (default and largest 1,000,000), so a longer document
+        takes one call per million characters.
+
+        Args:
+            accession: The accession number.
+            seq: The document's sequence number, from :meth:`documents`.
+            format: ``"text"`` (default) or ``"original"``.
+            limit: Characters per call, 1,000 to 1,000,000 (default
+                1,000,000).
+        """
+        return "".join(
+            p.text for p in self.iterate_document(accession, seq, format=format, limit=limit)
+        )
+
+    async def adocument_text(
+        self,
+        accession: str,
+        seq: int,
+        *,
+        format: SecDocumentFormat = "text",
+        limit: Optional[int] = None,
+    ) -> str:
+        """Async version of :meth:`document_text`."""
+        parts = [
+            p.text async for p in self.aiterate_document(accession, seq, format=format, limit=limit)
+        ]
+        return "".join(parts)
 
 
 class SecFactsResource:
@@ -442,7 +686,8 @@ class SecResource:
 
     def __init__(self, http: HttpClient, base_path: str = SEC_PATH) -> None:
         self.filings = SecFilingsResource(http, base_path)
-        """SEC EDGAR filings, and one filing by accession number."""
+        """SEC EDGAR filings, one filing by accession number, and each
+        filing's documents and their text."""
 
         self.facts = SecFactsResource(http, base_path)
         """A company's reported XBRL values, as known at any past time."""
@@ -612,4 +857,7 @@ __all__ = [
     "SEC_COMPANIES_DEFAULT_LIMIT",
     "SEC_COMPANIES_MAX_LIMIT",
     "SEC_FACTS_MAX_REPORTS",
+    "SEC_DOCUMENT_TEXT_MIN_LIMIT",
+    "SEC_DOCUMENT_TEXT_MAX_LIMIT",
+    "SEC_DOCUMENT_FORMATS",
 ]
