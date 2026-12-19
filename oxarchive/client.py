@@ -189,9 +189,10 @@ class Client:
         # SEC EDGAR filings and XBRL financial facts (Build and above)
         self.sec = SecResource(self._http)
         """SEC EDGAR filings (from 1980-01-02) and the text of their documents
-        (from 1992-07-28), XBRL financial facts as known at any past time
-        (from 2009-04-15), and companies with their Hyperliquid markets. Build
-        and above. Source: SEC EDGAR."""
+        (being loaded: the first date is ``available_from`` on the
+        ``sec_documents`` row of :meth:`capabilities`), XBRL financial facts
+        as known at any past time (from 2009-04-15), and companies with their
+        Hyperliquid markets. Build and above. Source: SEC EDGAR."""
 
         # Webhooks (push delivery). Delivery needs a paid plan; the estimate
         # and dry-run previews are available on every plan.

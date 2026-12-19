@@ -35,11 +35,11 @@ The text of SEC filings. Source: SEC EDGAR.
 
 Text is held for HTML, XML and plain-text documents. Filing text is being
 loaded from SEC's daily feed archive (1995-09-15 onward); coverage grows
-daily until complete. The floor is 1992-07-28 04:00 UTC, the oldest filing in
-that archive, which has no files for 1996-04-01 to 1996-09-30. The text of a
-new filing is held within about a minute of acceptance. A call returns up to
-`limit` characters (1,000 to 1,000,000, default 1,000,000); `limit`
-outside that range, a `format` other than `text` or `original`, a `seq`
+daily until complete; the current first date is `available_from` on the
+`sec_documents` row of `client.capabilities()`. The archive has no files for
+1996-04-01 to 1996-09-30. New filings are usually readable within a minute of
+acceptance. A call returns up to `limit` characters (1,000 to 1,000,000,
+default 1,000,000); `limit` outside that range, a `format` other than `text` or `original`, a `seq`
 below 1 and a malformed accession number raise `ValueError` before sending.
 A document whose text is not held raises `not_found`, naming SEC's copy.
 Included with the Build, Pro, Scale and Enterprise plans; each call costs
@@ -81,7 +81,7 @@ SEC EDGAR filings and XBRL financial facts. Source: SEC EDGAR.
   `SecCompany`, `SecCompanyMarket` and the literal `SecReactionStatus`.
 
 Filings start at 1980-01-02 05:00 UTC, the first acceptance time in SEC's
-archive (filings accepted before 2002-04-29 carry SEC's placeholder
+archive (most filings accepted before 2002-04-29 carry SEC's placeholder
 acceptance time, midnight Eastern); XBRL
 facts at filings dated 2009-04-15; HIP-3 filings at 2026-02-16 16:57 UTC, the
 first HIP-3 order book. With a company and no `start`, `filings.list()`
