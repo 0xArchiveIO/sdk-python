@@ -35,11 +35,11 @@ The text of SEC filings. Source: SEC EDGAR.
 
 Text is held for HTML, XML and plain-text documents. Filing text is being
 loaded from SEC's daily feed archive (1995-09-15 onward); coverage grows
-daily until complete. The floor is 1992-07-28 04:00 UTC, the oldest filing in
-that archive, which has no files for 1996-04-01 to 1996-09-30. The text of a
-new filing is held within about a minute of acceptance. A call returns up to
-`limit` characters (1,000 to 1,000,000, default 1,000,000); `limit`
-outside that range, a `format` other than `text` or `original`, a `seq`
+daily until complete; the current first date is `available_from` on the
+`sec_documents` row of `client.capabilities()`. The archive has no files for
+1996-04-01 to 1996-09-30. New filings are usually readable within a minute of
+acceptance. A call returns up to `limit` characters (1,000 to 1,000,000,
+default 1,000,000); `limit` outside that range, a `format` other than `text` or `original`, a `seq`
 below 1 and a malformed accession number raise `ValueError` before sending.
 A document whose text is not held raises `not_found`, naming SEC's copy.
 Included with the Build, Pro, Scale and Enterprise plans; each call costs
@@ -81,7 +81,7 @@ SEC EDGAR filings and XBRL financial facts. Source: SEC EDGAR.
   `SecCompany`, `SecCompanyMarket` and the literal `SecReactionStatus`.
 
 Filings start at 1980-01-02 05:00 UTC, the first acceptance time in SEC's
-archive (filings accepted before 2002-04-29 carry SEC's placeholder
+archive (most filings accepted before 2002-04-29 carry SEC's placeholder
 acceptance time, midnight Eastern); XBRL
 facts at filings dated 2009-04-15; HIP-3 filings at 2026-02-16 16:57 UTC, the
 first HIP-3 order book. With a company and no `start`, `filings.list()`
@@ -91,13 +91,11 @@ pages back to the first HIP-3 order book. A page can be short or empty while
 `has_more` is `True`, and `iterate()` stops only when `has_more` is `False`.
 An explicit `start` more than 1,460 days before `end` raises
 `historical_range_exceeded`. `accepted_at` is EDGAR's acceptance time to the
-second, each with its `*_ms` twin and `None` where unknown. For filings the
-live poll catches, `observed_at` is when 0xArchive first held them; for
-filings loaded from SEC's archive (everything accepted before 2026-12-18
-22:30 UTC) it equals `accepted_at` and does not mark when 0xArchive held the
-filing, and filings the nightly refresh adds carry the refresh time. A reaction price is `None`, never 0,
-where the book had no mid within 15 minutes before the point or the point has
-not passed. `form` and `items` take one value or a list; more than one of
+second, each with its `*_ms` twin and `None` where unknown. `observed_at` is
+when 0xArchive first held the filing; `None` for filings loaded from SEC's
+archive, where that time was not recorded. A reaction price is `None`, never
+0, where the book had no mid within 15 minutes before the point or the point
+has not passed. `form` and `items` take one value or a list; more than one of
 `cik`, `ticker` and `market`, a `limit` outside 1 to 200 (1 to 100 on
 `companies.list()`) and a malformed accession number raise `ValueError`
 before sending. An unknown ticker, a market that is
