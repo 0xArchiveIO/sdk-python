@@ -341,10 +341,11 @@ class SecFilingsResource:
         in characters, and SEC's own copy (``url``). Text is held for HTML,
         XML and plain-text documents; attachments (images, PDFs,
         spreadsheets, archives), raw XBRL and asset-level data are listed
-        with ``text_omitted`` saying why. Text is held for new filings
-        within about a minute of acceptance and for every filing in SEC's
-        daily feed archive, which starts on 1995-09-15 (with filings back to
-        1992) and has no files for 1996-04-01 to 1996-09-30.
+        with ``text_omitted`` saying why. The text of a new filing is held
+        within about a minute of acceptance. Filing text is being loaded from
+        SEC's daily feed archive (1995-09-15 onward); coverage grows daily
+        until complete. The archive's oldest filing is from 1992-07-28, and it
+        has no files for 1996-04-01 to 1996-09-30.
 
         The response is never paged (``next_cursor`` is ``None``). A known
         filing whose text is not held is an empty ``data`` with

@@ -33,10 +33,11 @@ The text of SEC filings. Source: SEC EDGAR.
   `SecDocumentFormat`, `SecDocumentMarkup` and `SecTextOmitted`; constants
   `SEC_DOCUMENT_TEXT_MIN_LIMIT` and `SEC_DOCUMENT_TEXT_MAX_LIMIT`.
 
-Text is held for HTML, XML and plain-text documents of every filing in SEC's
-daily feed archive, which starts on 1995-09-15 with filings back to
-1992-07-28 04:00 UTC and has no files for 1996-04-01 to 1996-09-30, and of
-new filings within about a minute of acceptance. A call returns up to
+Text is held for HTML, XML and plain-text documents. Filing text is being
+loaded from SEC's daily feed archive (1995-09-15 onward); coverage grows
+daily until complete. The floor is 1992-07-28 04:00 UTC, the oldest filing in
+that archive, which has no files for 1996-04-01 to 1996-09-30. The text of a
+new filing is held within about a minute of acceptance. A call returns up to
 `limit` characters (1,000 to 1,000,000, default 1,000,000); `limit`
 outside that range, a `format` other than `text` or `original`, a `seq`
 below 1 and a malformed accession number raise `ValueError` before sending.
