@@ -7,6 +7,8 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+- Identify REST requests with a configurable `User-Agent`, optional integration tag and opt-out for coding-agent detection.
+
 ## [1.23.0] - 2026-12-19
 
 The text of SEC filings. Source: SEC EDGAR.

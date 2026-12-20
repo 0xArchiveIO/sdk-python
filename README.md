@@ -185,6 +185,16 @@ client = Client()
 
 Every request sends `0xArchive-Version: 2026-10-01` (`oxarchive.API_VERSION`), and WebSocket connections select the same version. The version fixes the response shapes the SDK parses: every route answers with the `{success, data, meta}` envelope, record times are RFC 3339 strings with an integer companion in fields ending `_ms`, errors carry a stable `error_code`, and Lighter replay messages have the live shapes. The API echoes the version in the `0xArchive-Version` response header.
 
+## Request identification
+
+REST requests send a `User-Agent` with the SDK version, runtime, OS and architecture.
+When a coding agent is detected, the header includes its name, not the marker value.
+Set `DO_NOT_TRACK=1` or `OXARCHIVE_NO_AGENT_DETECT=1` to omit the agent.
+
+Use `Client(..., integration="langchain")` or `OXARCHIVE_INTEGRATION` to label an integration.
+The option takes precedence. Tags keep up to 40 lowercase ASCII letters, digits, dots,
+hyphens or underscores. Use a public name, not a secret. Set `user_agent="my-client/1"` to replace the entire header.
+
 ## Pagination
 
 Paged methods return a `CursorResponse` with `data`, `has_more`, `next_cursor` and `meta`. While `has_more` is `True`, pass `next_cursor` back unchanged as `cursor`, with the other arguments unchanged. Stop when `has_more` is `False`: a page can be short, or even empty, and still not be the last, so stop on `has_more` rather than on the page size.
