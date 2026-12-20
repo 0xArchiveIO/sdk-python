@@ -16,7 +16,8 @@ jobs:
       - uses: actions/setup-python@v5.6.0
         with:
           python-version: '3.11'
-      - run: pip install build
+      - run: python -m pip install build '.[dev,websocket]'
+      - run: python -m pytest -q
       - name: Plant untracked files that must not be packaged
         run: |
           mkdir -p .scratch/probe && echo stray > .scratch/probe/stray.rs
