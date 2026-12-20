@@ -122,6 +122,8 @@ class Client:
         *,
         base_url: Optional[str] = None,
         timeout: Optional[float] = None,
+        integration: Optional[str] = None,
+        user_agent: Optional[str] = None,
     ):
         """
         Create a new 0xarchive client.
@@ -131,6 +133,8 @@ class Client:
                 ``OXARCHIVE_API_KEY`` environment variable when not provided.
             base_url: Base URL for the API (defaults to https://api.0xarchive.io)
             timeout: Request timeout in seconds (defaults to 30.0)
+            integration: Optional integration tag (defaults to OXARCHIVE_INTEGRATION).
+            user_agent: Replace the entire generated REST User-Agent.
         """
         resolved_key = api_key or os.getenv(API_KEY_ENV_VAR)
         if not resolved_key:
@@ -144,6 +148,8 @@ class Client:
             base_url=base_url or DEFAULT_BASE_URL,
             api_key=resolved_key,
             timeout=timeout or DEFAULT_TIMEOUT,
+            integration=integration,
+            user_agent=user_agent,
         )
 
         # Exchange-specific clients (recommended)

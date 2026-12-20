@@ -3,6 +3,7 @@
 # and wheel allowlists in pyproject.toml cover oxarchive/ and metadata only.
 tests/*
 !tests/test_coverage_contract.py
+!tests/test_user_agent.py
 !tests/test_websocket_capabilities.py
 !tests/test_positions.py
 !tests/test_rh_lighter.py

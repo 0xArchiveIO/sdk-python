@@ -6,6 +6,7 @@ from typing import Any, Optional
 
 import httpx
 
+from ._user_agent import build_user_agent
 from .types import OxArchiveError, _code_for_status
 
 API_VERSION = "2026-10-01"
@@ -23,7 +24,16 @@ API_VERSION_HEADER = "0xArchive-Version"
 class HttpClient:
     """Internal HTTP client for making API requests."""
 
-    def __init__(self, base_url: str, api_key: str, timeout: float):
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        timeout: float,
+        *,
+        integration: Optional[str] = None,
+        user_agent: Optional[str] = None,
+    ):
+        self.user_agent = user_agent if user_agent is not None else build_user_agent(integration)
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.timeout = timeout
@@ -33,6 +43,7 @@ class HttpClient:
     def _get_headers(self) -> dict[str, str]:
         return {
             "X-API-Key": self.api_key,
+            "User-Agent": self.user_agent,
             "Content-Type": "application/json",
             API_VERSION_HEADER: API_VERSION,
         }
