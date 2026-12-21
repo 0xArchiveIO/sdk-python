@@ -154,8 +154,10 @@ class Client:
 
         # Exchange-specific clients (recommended)
         self.hyperliquid = HyperliquidClient(self._http)
-        """Hyperliquid exchange data. Order book from 2023-04-15, trades from
-        2023-04-15 03:31 UTC, funding and open interest from 2023-05-20 02:50 UTC;
+        """Hyperliquid exchange data. Order book from 2023-04-15, every core trade
+        from 2025-03-22 10:48 UTC, plus some earlier trades back to 2023-04-15
+        03:31 UTC (capped per wallet), funding and open interest from 2023-05-20
+        02:50 UTC;
         ``client.capabilities()`` lists every dataset's first instant."""
 
         self.spot = SpotClient(self._http)
