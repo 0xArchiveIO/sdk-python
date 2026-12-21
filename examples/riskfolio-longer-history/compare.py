@@ -249,7 +249,7 @@ def analyze(prices, days):
 
 def chart(windows, path):
     ink, muted = "#17221e", "#4d5e57"
-    fig, ax = plt.subplots(figsize=(6.4, 7), dpi=200)
+    fig, ax = plt.subplots(figsize=(6.4, 8.4), dpi=200)
     fig.subplots_adjust(0, 0, 1, 1)
     ax.set(xlim=(0, 100), ylim=(0, 100))
     ax.axis("off")
@@ -266,28 +266,53 @@ def chart(windows, path):
             fontweight="bold" if bold else "normal",
         )
 
-    label(4, 95, "Minimum-risk BTC and ETH portfolios", 19, True)
-    label(4, 89, "Long only  /  95% confidence  /  Through 15 Nov 2026 UTC", 13, color=muted)
-    for top, metric, title in [
-        (81, "CVaR", "CVaR · 15-minute losses"),
-        (42, "CDaR", "CDaR · drawdown levels"),
+    week, longer = windows
+    ratios = sorted(
+        longer["portfolios"][v]["CDaR"]["minimum"] / week["portfolios"][v]["CDaR"]["minimum"]
+        for v in VENUES
+    )
+    low, high = (f"{ratio:.1f}" for ratio in ratios)
+    multiple = low if low == high else f"{low}–{high}"
+    period = "A year" if longer["days"] == 365 else f"{longer['days']} days"
+    label(4, 96, f"{period} vs. one week:", 20, True)
+    label(4, 92, f"{multiple}× the estimated drawdown risk", 20, True)
+    all_btc = all(
+        f"{w['portfolios'][v][m]['BTC']:.1%}" == "100.0%"
+        for w in windows
+        for v in VENUES
+        for m in ("CVaR", "CDaR")
+    )
+    if all_btc:
+        label(4, 87, "Minimum-risk mix: 100% BTC in every case", 16)
+    label(4, 83, "BTC and ETH  ·  Long only  ·  Through 15 Nov 2026 UTC", 14, color=muted)
+    for top, metric, title, definition, step in [
+        (76, "CVaR", "15-minute loss", "Mean loss in the worst 5% of 15-minute returns", 0.002),
+        (39, "CDaR", "Drawdown risk", "Mean of the deepest 5% of drawdowns from peak", 0.1),
     ]:
-        label(4, top, title, 16, True)
-        label(78, top, "Risk", 14, True, align="right")
-        label(96, top, "BTC wt.", 14, True, align="right")
-        ax.hlines(top - 3, 4, 96, color="#c4d0cb")
-        scale = max(w["portfolios"][v][metric]["minimum"] for w in windows for v in VENUES)
+        label(4, top, f"{metric} · {title}", 17, True)
+        label(4, top - 4, definition, 15)
+        peak = max(w["portfolios"][v][metric]["minimum"] for w in windows for v in VENUES)
+        scale = np.ceil(peak / step) * step
+        ax.hlines(top - 10, 42, 76, color=muted)
+        for fraction in (0, 0.5, 1):
+            x = 42 + 34 * fraction
+            tick = (
+                f"{scale * fraction:.1%}"
+                if metric == "CVaR" and fraction
+                else f"{scale * fraction:.0%}"
+            )
+            label(x, top - 8, tick, 13, color=muted, align="center")
+            ax.vlines(x, top - 31, top - 9.5, color=muted if not fraction else "#c4d0cb", zorder=0)
         for i, venue in enumerate(VENUES):
-            y = top - 8 - i * 15
-            label(3, y, venue.title(), 14, True)
-            for j, (window, color) in enumerate(zip(windows, ["#a8511b", "#00745d"])):
-                row = window["portfolios"][venue][metric]
-                level = y - j * 6
-                label(38, level, f"{window['days']}d", align="right")
-                ax.barh(level, 19 * row["minimum"] / scale, height=3, left=41, color=color)
-                label(78, level, f"{row['minimum']:.2%}", align="right")
-                label(96, level, f"{row['BTC']:.1%}", align="right")
-    label(4, 4, "0xArchive  /  Riskfolio-Lib     Separate scales from zero.", 13, color=muted)
+            y = top - 13 - i * 11
+            label(4, y, venue.title(), 15, True)
+            for j, (window, color) in enumerate(zip(windows, ["#858b90", "#00745d"])):
+                risk = window["portfolios"][venue][metric]["minimum"]
+                level = y - j * 5
+                label(39, level, f"{window['days']}d", 15, align="right")
+                ax.barh(level, 34 * risk / scale, height=3, left=42, color=color)
+                label(96, level, f"{risk:.2%}", 15, True, align="right")
+    label(4, 3, "0xArchive  /  Riskfolio-Lib  ·  95% confidence", 14, color=muted)
     fig.savefig(path)
     plt.close(fig)
 
