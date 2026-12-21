@@ -7,7 +7,37 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-- Identify REST requests with a configurable `User-Agent`, optional integration tag and opt-out for coding-agent detection.
+## [1.24.0] - 2026-12-21
+
+Request identification, a local trade file check and an optional LumiBot
+data source.
+
+### Added
+- REST requests send a `User-Agent` with the SDK version, the Python
+  version, the OS and the architecture. `Client(..., integration="...")`,
+  or the `OXARCHIVE_INTEGRATION` environment variable, adds an integration
+  tag of up to 40 lowercase ASCII letters, digits, dots, hyphens or
+  underscores; the option takes precedence. `Client(..., user_agent="...")`
+  replaces the whole header. When a coding agent is detected, the header
+  includes its name, never the value of its environment marker; set
+  `DO_NOT_TRACK=1` or `OXARCHIVE_NO_AGENT_DETECT=1` to leave it out.
+- `oxarchive.quality.check_trades(path_or_dataframe)`: checks a local CSV
+  file, a Parquet file (install `pyarrow`) or a pandas DataFrame for
+  duplicate trades and conflicting sides, with no API key or network access,
+  and without changing its input. It returns `status` (`PASS` or `FAIL`),
+  `rows_read`, `distinct_trades`, `duplicates`, `side_flips`,
+  `paired_fills`, `unpaired_fills`, and base-size volumes before and after
+  (`volume_before`, `volume_after`, `buy_*`, `sell_*`, `unknown_after`) as
+  decimal strings. PASS means no duplicates or flips were found, not that
+  the file is complete.
+- `oxarchive.integrations.lumibot.ArchiveData`: a LumiBot data source with
+  the hourly candles of one Hyperliquid or Lighter perpetual over whole UTC
+  hours (`venue="hyperliquid"` or `"lighter"`, `symbol="BTC"`). It stops
+  with `ValueError` on a missing or invalid hour instead of filling it in.
+  `include_funding=True` adds hourly mean funding observations, read with
+  `funding_observations()` once each hour has closed; they are observations,
+  not settlement payments. LumiBot is not a dependency of `oxarchive`:
+  install it separately (`pip install lumibot==4.6.135`, Python 3.12).
 
 ## [1.23.0] - 2026-12-19
 

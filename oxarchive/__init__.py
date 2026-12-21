@@ -323,7 +323,7 @@ except ImportError:
     WS_CHANNELS = None  # type: ignore
     decode_lighter_payload = None  # type: ignore
 
-__version__ = "1.23.0"
+__version__ = "1.24.0"
 
 __all__ = [
     # Client
