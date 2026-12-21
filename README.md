@@ -135,6 +135,29 @@ catch a consistently inverted tape without independent direction evidence.
 | Route contract and machine context | [OpenAPI](https://www.0xarchive.io/openapi.json), [llms.txt](https://www.0xarchive.io/llms.txt) |
 | Plans and limits | [Pricing](https://www.0xarchive.io/pricing) |
 
+## Backtest BTC perpetuals in LumiBot
+
+Load seven days of hourly candles from Hyperliquid or Lighter. LumiBot is optional. Use Python 3.12 and set `OXARCHIVE_API_KEY` with a [Free key](https://www.0xarchive.io/signup?utm_source=lumibot&utm_medium=devtool&utm_campaign=devtools-2026-12).
+
+```bash
+python -m pip install oxarchive lumibot==4.6.135
+```
+
+```python
+from datetime import datetime, timedelta, timezone
+from oxarchive.integrations.lumibot import ArchiveData
+
+end = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+source = ArchiveData(end - timedelta(days=7), end,
+                     venue="hyperliquid", symbol="BTC")
+source.load_data()
+print(source.asset.symbol, source.get_timestep())  # BTC hour
+```
+
+[Run the same strategy on both venues](https://github.com/0xArchiveIO/examples/blob/main/lumibot-btc-perpetuals/backtest.ipynb). Pass `ArchiveData` to `run_backtest` with `venue="hyperliquid"` or `venue="lighter"`. The adapter models linear USDC perpetuals in base units and stops if an hourly candle is missing.
+
+Set `include_funding=True` to read hourly means from `source.funding_observations()` after each hour closes. These are observations, not settlement payments. Free covers the last 30 days. Once your account is 30 days old, Free history ends at midnight UTC today. Build and higher include the full archive.
+
 ## Data Coverage
 
 First served instant of each dataset, as `client.capabilities()` reports it (times are UTC):
