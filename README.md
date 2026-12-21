@@ -92,6 +92,37 @@ print(f"{len(history.data)} ETH snapshots; more pages: {history.has_more}")
 
 These calls read today's data, apart from the instrument and pair lists. From November 23, 2026, after an account's first 30 days, Free data runs through yesterday (UTC), so on such an account they raise `PlanRequiredError` and are not charged: today's data needs Build. To stay on Free, pass a `timestamp` or `end` before today's 00:00 UTC. See [Free Plan](#free-plan).
 
+## Check a trade file locally
+
+No account or network access needed. Pass a CSV path, a Parquet path (install `pyarrow`)
+or a pandas DataFrame. The check doesn't modify its input.
+
+```python
+from oxarchive.quality import check_trades
+
+report = check_trades("trades.csv")
+print(report["status"], report["volume_before"], report["volume_after"])
+```
+
+Use one market per file so volume has one unit. Header case and separators don't matter.
+Include a trade ID (`trade_id`, `tid`, `id`), timestamp (`time`, `ts`), price (`px`),
+size (`sz`, `qty`, `amount`) and side (`buy`/`sell`, `B`/`A`). Use positive sizes.
+The check groups by ID **and** time, price and size, plus available market, event,
+transaction and participant identifiers. It compares buyer/seller and maker/taker
+addresses or TIDs, `aggressor_side`, `taker_side` and `is_buyer_maker` where present.
+
+Before counts each row's base size and stated side. After counts each trade once by
+taker side. With `crossed` or `is_taker`, side refers to the fill: one maker and
+one taker with opposite sides form a pair, not a duplicate or flip. An unpaired fill
+counts once; its counterpart is unknown. A repeated leg or trade is a duplicate.
+A flip counts once per trade with conflicting sides after that adjustment. Independent
+aggressor evidence takes precedence; unresolved volume goes to `unknown_after`.
+Volumes are decimal strings in the result. PASS means no duplicates or flips were found.
+It cannot prove completeness, distinguish trades identical in every key field, or
+catch a consistently inverted tape without independent direction evidence.
+
+[Get a key for more trade history](https://0xarchive.io/signup?utm_source=check-trades&utm_medium=devtool&utm_campaign=devtools-2026-12).
+
 ## Choose Your Next Path
 
 | Need | Link |
