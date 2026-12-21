@@ -319,7 +319,8 @@ def main():
         first_1m=starts,
         alpha=ALPHA,
         candle_pages=pages,
-        cold_credits=pages + 6,
+        cold_requests=pages + 6,
+        cold_credits=pages + 4,  # The two public catalogs add requests, not credits.
         windows=windows,
     )
     output = DATA / str(days)

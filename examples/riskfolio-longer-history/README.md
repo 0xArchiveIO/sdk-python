@@ -27,7 +27,7 @@ python compare.py --days 365
 
 The [one-year run](summary-365.json) retained 35,027 returns. The [one-year chart](comparison-365.png) shows how the longer drawdown path changed the result.
 
-The default run used **[66 credits](https://docs.0xarchive.io/credits)**: 60 candle pages, 2 catalog requests and 4 checks of the first available candles. Rerunning with the same cache repeats only the 6 coverage requests. The script saves `summary.json` and `comparison.png` under `data/<days>/` and leaves the [recorded result](summary.json) intact.
+The default made 66 archive requests: 60 candle pages, four first-candle probes and two public catalog reads. Estimated cost: 64 credits cold, four with a full cache. The one-year run costs an estimated [248 credits](https://docs.0xarchive.io/credits) cold. The script saves `summary.json` and `comparison.png` under `data/<days>/` and leaves the [recorded result](summary.json) intact.
 
 ## What matched
 

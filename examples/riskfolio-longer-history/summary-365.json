@@ -14,7 +14,8 @@
   },
   "alpha": 0.05,
   "candle_pages": 244,
-  "cold_credits": 250,
+  "cold_requests": 250,
+  "cold_credits": 248,
   "windows": [
     {
       "weekly_std": {
