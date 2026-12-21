@@ -1,6 +1,6 @@
 # Python examples
 
-Short scripts for the [0xArchive Python SDK](https://pypi.org/project/oxarchive/), one job each. Each one is a single file you can copy. Most link to a fuller project in [0xArchiveIO/examples](https://github.com/0xArchiveIO/examples) with charts and saved output.
+Short scripts for the [0xArchive Python SDK](https://pypi.org/project/oxarchive/), one job each. Copy a single script or follow the Riskfolio-Lib walkthrough below. Most link to a fuller project in [0xArchiveIO/examples](https://github.com/0xArchiveIO/examples) with charts and saved output.
 
 - [`candles_to_csv.py`](candles_to_csv.py): Hourly BTC candles for the last 7 full UTC days, written to a CSV file. Fuller project: [Hyperliquid OHLCV candles to CSV](https://github.com/0xArchiveIO/examples/tree/main/hyperliquid-candles-to-csv).
 - [`check_symbol.py`](check_symbol.py): Checks a symbol before a backtest. It requires an exact match in the current Hyperliquid or Lighter catalog, then at least one recorded trade in the backtest window, and never swaps in a similar symbol. [Example output](#check-a-symbol-before-a-backtest) below.
@@ -8,10 +8,11 @@ Short scripts for the [0xArchive Python SDK](https://pypi.org/project/oxarchive/
 - [`funding_rankings.py`](funding_rankings.py): Ten perps ranked by funding over the trailing 90 and 180 days, with simple APR and compounded yield in separate columns. Needs Build or above; a run costs about 2,570 credits. [Its test](test_funding_rankings.py) fails if an hourly rate is annualized as an 8-hour rate. Fuller project: [Hyperliquid funding rate history and open interest](https://github.com/0xArchiveIO/examples/tree/main/hyperliquid-funding-rate-history).
 - [`l4_order_book.py`](l4_order_book.py): The BTC L4 order book at noon UTC yesterday, where every resting order carries its wallet address: the five wallets resting the most size within 10 bps of mid. Fuller project: [Hyperliquid L4 order book data with wallet addresses](https://github.com/0xArchiveIO/examples/tree/main/hyperliquid-l4-order-book).
 - [`liquidations.py`](liquidations.py): Every BTC liquidation fill from yesterday (UTC): the count, the notional of longs and of shorts liquidated, and the largest fill. Fuller project: [Historical Hyperliquid liquidation data and cascade detection](https://github.com/0xArchiveIO/examples/tree/main/hyperliquid-liquidation-data).
+- [BTC and ETH portfolio risk with Riskfolio-Lib](riskfolio-longer-history/): Compare one week with 90 days of Hyperliquid and Lighter perpetuals. Both optimizations favored BTC on each venue. Requires Python 3.11+ and Build or above.
 
 ## Run one
 
-From the root of a clone of this repository:
+For the single-file scripts, start at the root of a clone of this repository:
 
 ```bash
 pip install oxarchive
@@ -19,7 +20,7 @@ export OXARCHIVE_API_KEY=0xa_your_api_key   # free key: https://www.0xarchive.io
 python examples/candles_to_csv.py
 ```
 
-The candle, funding history, L4, liquidation and symbol-check scripts read whole UTC days that end before today, or a past instant, so they run on a Free key; `funding_rankings.py` needs Build or above. Free keys read the most recent 30 days, measured to the second, and after an account's first 30 days they cannot read today (UTC). On Free, set `DAYS` in the candles and funding scripts to 29 at most; Build and above read the full retained archive.
+The candle, funding history, L4, liquidation and symbol-check scripts read whole UTC days that end before today, or a past instant, so they run on a Free key; `funding_rankings.py` and the Riskfolio-Lib walkthrough need Build or above. Free keys read the most recent 30 days, measured to the second, and after an account's first 30 days they cannot read today (UTC). On Free, set `DAYS` in the candles and funding scripts to 29 at most; Build and above read the full retained archive.
 
 Change `SYMBOL` at the top of a script to read another Hyperliquid perp. `check_symbol.py` takes the venue and symbol on the command line instead.
 
