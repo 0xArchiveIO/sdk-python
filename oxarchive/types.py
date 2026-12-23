@@ -2135,16 +2135,16 @@ class OxArchiveError(Exception):
         latest_end_ms: On a Free refusal for today's data, the latest time
             Free serves (Unix ms).
         max_range_ms: On a ``historical_range_exceeded`` plan refusal, the
-            longest ``end - start`` allowed (milliseconds).
+            longest ``end - start`` the plan allows (milliseconds). A route can
+            have a lower limit.
         retry_query: Suggested replacement time parameters
             (:class:`RetryQuery`), when the API sends them.
         hint: On some ``rate_limited`` refusals, a suggestion from the API.
         data_catalog_url: Sent with ``hint``: the Data Catalog, for bulk
             exports.
 
-    All but ``message`` and ``code`` are ``None`` when the API did not send
-    them; the ones read from ``details`` are also ``None`` when the value has
-    an unexpected type.
+    Each attribute from ``minimum_plan`` on is ``None`` when the API did not
+    send it, or sent a value of an unexpected type.
     """
 
     def __init__(

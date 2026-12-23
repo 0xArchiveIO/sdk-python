@@ -35,9 +35,12 @@ def refusal(status: int, error_code: str, error: str, **extra: Any) -> dict[str,
 
 
 def raised(body: dict[str, Any]) -> OxArchiveError:
-    client, _ = mock_client(lambda path, q: httpx.Response(body["code"], json=body))
+    client, api = mock_client(lambda path, q: httpx.Response(body["code"], json=body))
     with pytest.raises(OxArchiveError) as caught:
-        client.hyperliquid.orderbook.get("BTC")
+        client.hyperliquid.trades.list("BTC", start=1, end=2)
+    path, query = api.calls[0]
+    assert path == "/v1/hyperliquid/trades/BTC"
+    assert (query["start"], query["end"]) == ("1", "2")
     return caught.value
 
 
@@ -146,6 +149,18 @@ def test_wrong_types_read_as_absent(retry_query: Any) -> None:
     assert error.error_code == "historical_depth_exceeded"
     assert error.message == "Too old."
     assert typed(error) == {}
+
+
+@pytest.mark.parametrize("key", ["timestamp", "hour", "at"])
+def test_single_time_retries(key: str) -> None:
+    retry = {key: 1_797_980_400_000}
+    error = raised(refusal(403, "forbidden", "No.", minimum_plan="build", retry_query=retry))
+    assert typed(error) == {"minimum_plan": "build", "retry_query": retry}
+
+
+def test_latest_end_without_a_retry() -> None:
+    body = refusal(403, "forbidden", "No.", minimum_plan="build", latest_end_ms=1_797_983_999_999)
+    assert typed(raised(body)) == {"minimum_plan": "build", "latest_end_ms": 1_797_983_999_999}
 
 
 def test_unknown_retry_keys_are_ignored() -> None:
