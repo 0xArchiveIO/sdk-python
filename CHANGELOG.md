@@ -12,6 +12,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `earliest_start_ms`, `latest_end_ms`, `max_range_ms`, `retry_query`
   (`RetryQuery`), and on rate limits `hint` and `data_catalog_url`. Each is
   `None` when the API does not send it.
+- `reason` on `OxArchiveError`, and `signup_url` and `docs_url` when a request
+  was sent without an API key.
+
+### Changed
+- The missing-key message now says to use your existing key or get a free key
+  without a card, with signup and docs links.
 
 ## [1.24.0] - 2026-12-21
 

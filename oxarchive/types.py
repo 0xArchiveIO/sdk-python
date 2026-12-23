@@ -2103,6 +2103,16 @@ class RetryQuery(TypedDict, total=False):
     at: int
 
 
+def _missing_key_message(signup_url: Any = None, docs_url: Any = None, how: str = "") -> str:
+    # ``how``: where to put the key, when the SDK itself found none.
+    def text(value: Any, default: str) -> str:
+        return value if isinstance(value, str) and value else default
+
+    signup = text(signup_url, "https://0xarchive.io/signup")
+    docs = text(docs_url, "https://docs.0xarchive.io/authentication")
+    return f"No API key provided. {how}Use your existing key or get a free key without a card at {signup}. Docs: {docs}"
+
+
 class OxArchiveError(Exception):
     """An error from the API, or a request the SDK refused before sending.
 
@@ -2143,6 +2153,10 @@ class OxArchiveError(Exception):
         hint: On some ``rate_limited`` refusals, a suggestion from the API.
         data_catalog_url: Sent with ``hint``: the Data Catalog, for bulk
             exports.
+        reason: Why the request was refused, on some refusals.
+            ``"missing_credentials"`` means it carried no API key.
+        signup_url: With ``missing_credentials``, where to get a free key.
+        docs_url: With ``missing_credentials``, how to send the key.
 
     Each attribute from ``minimum_plan`` on is ``None`` when the API did not
     send it, or sent a value of an unexpected type.
@@ -2230,6 +2244,22 @@ class OxArchiveError(Exception):
         """The Data Catalog URL sent with :attr:`hint`."""
         return self._detail_str("data_catalog_url")
 
+    @property
+    def reason(self) -> Optional[str]:
+        """Why the request was refused, when sent: ``"missing_credentials"``
+        means it carried no API key."""
+        return self._detail_str("reason")
+
+    @property
+    def signup_url(self) -> Optional[str]:
+        """Where to get a free key, when the request carried none."""
+        return self._detail_str("signup_url")
+
+    @property
+    def docs_url(self) -> Optional[str]:
+        """How to send the key, when the request carried none."""
+        return self._detail_str("docs_url")
+
     @classmethod
     def from_response(cls, status: int, body: Any) -> "OxArchiveError":
         """Build the error for a non-2xx response from its status and JSON body."""
@@ -2237,6 +2267,8 @@ class OxArchiveError(Exception):
         message = details.get("error") or details.get("message")
         if not isinstance(message, str) or not message:
             message = f"Request failed with status {status}"
+        if status == 401 and details.get("reason") == "missing_credentials":
+            message = _missing_key_message(details.get("signup_url"), details.get("docs_url"))
         error_code = details.get("error_code")
         if not isinstance(error_code, str) or not error_code:
             error_code = _code_for_status(status)
