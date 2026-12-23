@@ -3099,7 +3099,7 @@ except OxArchiveError as e:
 Some refusals also carry the following attributes. Each is `None` when the API did not send it:
 
 - `minimum_plan`: the lowest plan that removes a Free limit.
-- `earliest_start_ms`: the earliest start your history window allowed when the request was refused (Unix ms); add a minute on a retry.
+- `earliest_start_ms`: the earliest start your history window allowed when the request was refused (Unix ms); retry with it within a few minutes and do not store it.
 - `latest_end_ms`: the latest time Free serves (Unix ms).
 - `max_range_ms`: the longest time range your plan allows in one request (ms); a route can have a lower limit.
 - `retry_query`: time parameters to use in place of yours; drop any cursor.
