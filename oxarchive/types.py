@@ -2131,7 +2131,7 @@ class OxArchiveError(Exception):
             the limit, for example ``"build"``.
         earliest_start_ms: On a ``historical_depth_exceeded`` refusal, the
             earliest ``start`` allowed when the request was refused (Unix ms).
-            The window keeps moving, so retry with some margin.
+            The window keeps moving, so add a minute before retrying.
         latest_end_ms: On a Free refusal for today's data, the latest time
             Free serves (Unix ms).
         max_range_ms: On a ``historical_range_exceeded`` plan refusal, the
