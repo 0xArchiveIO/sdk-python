@@ -134,6 +134,7 @@ from .types import (
     CandleInterval,
     OxArchiveError,
     PlanRequiredError,
+    RetryQuery,
     CursorResponse,
     ResponseMeta,
     # API contract: error codes, venues and capabilities
@@ -393,6 +394,7 @@ __all__ = [
     "CandleInterval",
     "OxArchiveError",
     "PlanRequiredError",
+    "RetryQuery",
     "CursorResponse",
     "ResponseMeta",
     # API Contract

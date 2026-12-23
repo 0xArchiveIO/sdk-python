@@ -7,6 +7,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+- Typed attributes on `OxArchiveError` for refused requests: `minimum_plan`,
+  `earliest_start_ms`, `latest_end_ms`, `max_range_ms`, `retry_query`
+  (`RetryQuery`), and on rate limits `hint` and `data_catalog_url`. Each is
+  `None` when the API does not send it.
+
 ## [1.24.0] - 2026-12-21
 
 Request identification, a local trade file check and an optional LumiBot

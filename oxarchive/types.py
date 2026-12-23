@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any, Generic, Literal, Optional, TypeVar, Union
+from typing import Any, Generic, Literal, Optional, TypedDict, TypeVar, Union, cast
 
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
@@ -2091,6 +2091,18 @@ def _code_for_status(status: int) -> Optional[str]:
     return "invalid_parameter"
 
 
+class RetryQuery(TypedDict, total=False):
+    """Replacement time parameters suggested by a refused Free request, all
+    Unix milliseconds. Use them in place of the request's time parameters and
+    drop any pagination cursor; keep the other parameters."""
+
+    start: int
+    end: int
+    timestamp: int
+    hour: int
+    at: int
+
+
 class OxArchiveError(Exception):
     """An error from the API, or a request the SDK refused before sending.
 
@@ -2115,6 +2127,25 @@ class OxArchiveError(Exception):
         merged_into: On a ``not_found`` for a sports event that was merged
             into another, the id of the event to use instead (also in
             ``details["merged_into"]``). ``None`` otherwise.
+        minimum_plan: On a refused Free request, the lowest plan that removes
+            the limit, for example ``"build"``.
+        earliest_start_ms: On a ``historical_depth_exceeded`` refusal, the
+            earliest ``start`` allowed when the request was refused (Unix ms).
+            The window keeps moving, so retry with it within a few minutes and
+            do not store it.
+        latest_end_ms: On a Free refusal for today's data, the latest time
+            Free serves (Unix ms).
+        max_range_ms: On a ``historical_range_exceeded`` plan refusal, the
+            longest ``end - start`` the plan allows (milliseconds). A route can
+            have a lower limit.
+        retry_query: Suggested replacement time parameters
+            (:class:`RetryQuery`), when the API sends them.
+        hint: On some ``rate_limited`` refusals, a suggestion from the API.
+        data_catalog_url: Sent with ``hint``: the Data Catalog, for bulk
+            exports.
+
+    Each attribute from ``minimum_plan`` on is ``None`` when the API did not
+    send it, or sent a value of an unexpected type.
     """
 
     def __init__(
@@ -2146,8 +2177,58 @@ class OxArchiveError(Exception):
     def merged_into(self) -> Optional[str]:
         """The sports event id to use instead, when this ``not_found`` names
         an event that was merged into another; ``None`` otherwise."""
-        value = self.details.get("merged_into")
+        return self._detail_str("merged_into")
+
+    def _detail_str(self, key: str) -> Optional[str]:
+        value = self.details.get(key)
         return value if isinstance(value, str) and value else None
+
+    def _detail_int(self, key: str) -> Optional[int]:
+        value = self.details.get(key)
+        # ``type`` rather than ``isinstance``: a JSON boolean is not a time.
+        return value if type(value) is int else None
+
+    @property
+    def minimum_plan(self) -> Optional[str]:
+        """The lowest plan that removes the limit behind a refused Free request."""
+        return self._detail_str("minimum_plan")
+
+    @property
+    def earliest_start_ms(self) -> Optional[int]:
+        """The earliest ``start`` allowed by the plan's history window (Unix ms)."""
+        return self._detail_int("earliest_start_ms")
+
+    @property
+    def latest_end_ms(self) -> Optional[int]:
+        """The latest time Free serves (Unix ms), on a refusal for today's data."""
+        return self._detail_int("latest_end_ms")
+
+    @property
+    def max_range_ms(self) -> Optional[int]:
+        """The longest ``end - start`` the plan allows per request (ms)."""
+        return self._detail_int("max_range_ms")
+
+    @property
+    def retry_query(self) -> Optional[RetryQuery]:
+        """Suggested replacement time parameters. ``None`` when absent, or when
+        any of its time values is not an integer."""
+        value = self.details.get("retry_query")
+        if not isinstance(value, dict):
+            return None
+        known = {k: value[k] for k in RetryQuery.__annotations__ if k in value}
+        if not known or any(type(v) is not int for v in known.values()):
+            return None
+        return cast(RetryQuery, known)
+
+    @property
+    def hint(self) -> Optional[str]:
+        """The API's suggestion on a ``rate_limited`` refusal, when sent."""
+        return self._detail_str("hint")
+
+    @property
+    def data_catalog_url(self) -> Optional[str]:
+        """The Data Catalog URL sent with :attr:`hint`."""
+        return self._detail_str("data_catalog_url")
 
     @classmethod
     def from_response(cls, status: int, body: Any) -> "OxArchiveError":
