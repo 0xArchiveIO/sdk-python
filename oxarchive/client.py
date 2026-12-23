@@ -38,7 +38,8 @@ class Client:
       - `client.hyperliquid.hip3` - Hyperliquid HIP-3 builder perps under the Hyperliquid namespace
       - `client.hyperliquid.hip4` - Hyperliquid HIP-4 outcome markets under the Hyperliquid namespace
     - `client.spot` - Hyperliquid spot pairs (trades and candles from 2025-03-22,
-      order book and L4 from 2026-05-05; no funding, OI, or liquidations)
+      order events and L4 diffs from 2026-03-10; order book and L4 book from
+      2026-05-05; no funding, OI, or liquidations)
     - `client.lighter` - Lighter mainnet
     - `client.rh_lighter` - Lighter on Robinhood Chain (USDG-quoted perps and
       spot; trades and liquidations from 2026-06-26; order book, OI and
@@ -161,9 +162,9 @@ class Client:
         ``client.capabilities()`` lists every dataset's first instant."""
 
         self.spot = SpotClient(self._http)
-        """Hyperliquid spot pairs. Trades and candles from 2025-03-22; order book
-        and L4 from 2026-05-05 (PURR-USDC L4 from 2026-03-11). No funding, OI,
-        or liquidations."""
+        """Hyperliquid spot pairs. Trades and candles from 2025-03-22; order events
+        and L4 diffs from 2026-03-10; order book and L4 book from 2026-05-05
+        (PURR-USDC L4 book from 2026-03-11). No funding, OI, or liquidations."""
 
         self.lighter = LighterClient(self._http)
         """Lighter mainnet data. Trades from 2025-01-17; exact starts vary by

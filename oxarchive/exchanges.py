@@ -1203,8 +1203,8 @@ class SpotClient:
     Spot has no funding, no open interest, or liquidations. Candles are served
     from 2025-03-22 10:50 UTC and trades from 2025-03-22 10:50:22 UTC; the
     order book from 2026-05-05 19:56 UTC; L4 from 2026-05-05 22:57 UTC
-    (PURR-USDC from 2026-03-11 01:03 UTC), with REST order history reaching
-    back further. Candle pages are capped at 1,000 rows.
+    (PURR-USDC from 2026-03-11 01:03 UTC); REST order events and L4 diffs from
+    2026-03-10 22:00 UTC. Candle pages are capped at 1,000 rows.
 
     Example:
         >>> client = oxarchive.Client(api_key="...")

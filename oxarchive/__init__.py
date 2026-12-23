@@ -7,7 +7,7 @@ two deployments: mainnet and Robinhood Chain.
 - Hyperliquid HIP-3 builder perps under the Hyperliquid namespace at /v1/hyperliquid/hip3 and client.hyperliquid.hip3
 - Hyperliquid HIP-4 outcome markets under the Hyperliquid namespace at /v1/hyperliquid/hip4 and client.hyperliquid.hip4
 - Hyperliquid spot pairs under /v1/hyperliquid/spot and client.spot (trades and candles
-  from 2025-03-22; order book and L4 from 2026-05-05)
+  from 2025-03-22; order events and L4 diffs from 2026-03-10; order book and L4 book from 2026-05-05)
 - Lighter mainnet at /v1/lighter and client.lighter
 - Lighter on Robinhood Chain at /v1/rh-lighter and client.rh_lighter (USDG-quoted;
   trades and liquidations from 2026-06-26; order book, open interest and
