@@ -7,6 +7,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [1.24.1] - 2026-12-24
+
+Fixes for Lighter order books rebuilt from tick history.
+
 ### Fixed
 - `iterate_tick_history` and `aiterate_tick_history` read the whole requested range. They stopped after the
   first 100 updates without an error. They now ask for 1,000 updates a page and
