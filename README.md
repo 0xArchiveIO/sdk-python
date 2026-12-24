@@ -3105,6 +3105,7 @@ Some refusals also carry the following attributes. Each is `None` when the API d
 - `retry_query`: time parameters to use in place of yours; drop any cursor.
 - `hint`: a suggestion sent with some `rate_limited` errors.
 - `data_catalog_url`: where to get a bulk export, sent with `hint`.
+- `reason`: why the request was refused. `missing_credentials` means it was sent without an API key; `signup_url` and `docs_url` then say where to get a free one and how to send it.
 
 A dataset your plan does not include raises `PlanRequiredError`, an `OxArchiveError` with `error_code == "forbidden"` that names the dataset and the plans that include it. Trade intent, USDC flows, moving-average breadth, positioning and the momentum factor are included with the Build, Pro, Scale and Enterprise plans:
 

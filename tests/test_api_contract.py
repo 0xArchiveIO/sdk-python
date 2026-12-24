@@ -689,6 +689,38 @@ def test_rest_errors_expose_the_contract_fields() -> None:
     assert "error_code: invalid_parameter" in str(error) and "request_id: req-1" in str(error)
 
 
+def test_missing_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    body = {
+      "success": False,
+      "code": 401,
+      "error_code": "unauthorized",
+      "error": "Missing authentication credentials. Provide X-API-Key header or Bearer token. Use your existing key, or sign up free without a card. Free includes most datasets and up to 30 days of history. Today and live streams are included for the first 30 account days; after that they require Build or higher.",
+      "reason": "missing_credentials",
+      "signup_url": "https://0xarchive.io/signup",
+      "docs_url": "https://docs.0xarchive.io/authentication",
+      "request_id": "c4fcb5bf-329c-4dd0-acd4-8276c2e641b6"
+    }
+    client, _ = mock_client(lambda p, q: httpx.Response(401, json=body))
+    with pytest.raises(OxArchiveError) as caught:
+        client.hyperliquid.orderbook.get("BTC")
+    err = caught.value
+    assert err.status == 401 and err.error_code == "unauthorized"
+    assert err.reason == "missing_credentials" and err.details == body
+    assert err.signup_url == body["signup_url"] and err.docs_url == body["docs_url"]
+    assert err.message == "No API key provided. Use your existing key or get a free key without a card at https://0xarchive.io/signup. Docs: https://docs.0xarchive.io/authentication"
+    other = OxArchiveError.from_response(401, {**body, "signup_url": "https://example.test/join"})
+    assert "https://example.test/join" in other.message
+    bad = OxArchiveError.from_response(401, {"error": "Invalid key"})
+    assert bad.message == "Invalid key" and bad.signup_url is None and bad.reason is None
+    odd = OxArchiveError.from_response(401, {**body, "signup_url": "", "docs_url": 7})
+    assert odd.message == err.message and odd.signup_url is None and odd.docs_url is None
+    monkeypatch.delenv("OXARCHIVE_API_KEY", raising=False)
+    with pytest.raises(ValueError) as local:
+        oxarchive.Client()
+    how = "Pass api_key=... or set the OXARCHIVE_API_KEY environment variable. "
+    assert str(local.value) == err.message.replace("Use your", how + "Use your")
+
+
 def test_unsupported_for_venue_keeps_where_it_is_available() -> None:
     body = {
         "success": False,

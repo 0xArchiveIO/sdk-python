@@ -7,7 +7,7 @@ from typing import Optional
 
 from .http import HttpClient
 from .exchanges import HyperliquidClient, LighterClient, RhLighterClient, SpotClient
-from .types import Capability
+from .types import Capability, _missing_key_message
 from .resources import (
     OrderBookResource,
     TradesResource,
@@ -139,11 +139,8 @@ class Client:
         """
         resolved_key = api_key or os.getenv(API_KEY_ENV_VAR)
         if not resolved_key:
-            raise ValueError(
-                "API key is required. Pass api_key=... or set the "
-                f"{API_KEY_ENV_VAR} environment variable. "
-                "Get a key at https://0xarchive.io/signup"
-            )
+            how = f"Pass api_key=... or set the {API_KEY_ENV_VAR} environment variable. "
+            raise ValueError(_missing_key_message(how=how))
 
         self._http = HttpClient(
             base_url=base_url or DEFAULT_BASE_URL,
