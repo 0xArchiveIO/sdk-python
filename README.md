@@ -430,7 +430,7 @@ print(f"Deltas: {len(tick_data.deltas)} updates")
 # Automatically handles pagination, fetching up to 1,000 deltas per request
 for snapshot in client.lighter.orderbook.iterate_tick_history(
     "BTC",
-    start=datetime.now(timezone.utc) - timedelta(days=1),  # 24 hours of data
+    start=datetime.now(timezone.utc) - timedelta(minutes=1),  # one minute of data
     end=datetime.now(timezone.utc)
 ):
     print(snapshot.timestamp, "Mid:", snapshot.mid_price)
@@ -449,11 +449,6 @@ for snapshot in client.lighter.orderbook.iterate_reconstructed(
 # Option 5: Get only final state (most efficient)
 reconstructor = client.lighter.orderbook.create_reconstructor()
 final = reconstructor.reconstruct_final(tick_data.checkpoint, tick_data.deltas)
-
-# Check for sequence gaps
-gaps = OrderBookReconstructor.detect_gaps(tick_data.deltas)
-if gaps:
-    print("Sequence gaps detected:", gaps)
 
 # Async versions available
 snapshots = await client.lighter.orderbook.ahistory_reconstructed("BTC", start=..., end=...)

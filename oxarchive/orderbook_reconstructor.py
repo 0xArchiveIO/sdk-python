@@ -48,7 +48,13 @@ class OrderbookDelta:
     """New size (0 = level removed)"""
 
     sequence: int
-    """Sequence number for ordering"""
+    """Orders deltas that share a timestamp. Not consecutive within one market,
+    and it can restart from a low value: order by (timestamp, sequence)."""
+
+
+def _delta_order(delta: OrderbookDelta) -> tuple[int, int]:
+    """The API's order. `sequence` alone is not enough: it can restart."""
+    return (delta.timestamp, delta.sequence)
 
 
 @dataclass
@@ -248,8 +254,7 @@ class OrderBookReconstructor:
 
         self.initialize(checkpoint)
 
-        # Sort deltas by sequence to ensure correct order
-        sorted_deltas = sorted(deltas, key=lambda d: d.sequence)
+        sorted_deltas = sorted(deltas, key=_delta_order)
 
         if options.emit_all:
             # Emit initial state
@@ -290,8 +295,7 @@ class OrderBookReconstructor:
         # Yield initial state
         yield self.get_snapshot(depth)
 
-        # Sort deltas by sequence
-        sorted_deltas = sorted(deltas, key=lambda d: d.sequence)
+        sorted_deltas = sorted(deltas, key=_delta_order)
 
         for delta in sorted_deltas:
             self.apply_delta(delta)
@@ -318,8 +322,7 @@ class OrderBookReconstructor:
         """
         self.initialize(checkpoint)
 
-        # Sort and apply all deltas
-        sorted_deltas = sorted(deltas, key=lambda d: d.sequence)
+        sorted_deltas = sorted(deltas, key=_delta_order)
         for delta in sorted_deltas:
             self.apply_delta(delta)
 
@@ -328,13 +331,16 @@ class OrderBookReconstructor:
     @staticmethod
     def detect_gaps(deltas: list[OrderbookDelta]) -> list[tuple[int, int]]:
         """
-        Check for sequence gaps in deltas.
+        List the jumps between consecutive sequence numbers.
+
+        Sequence numbers are not consecutive within one market, so a jump does
+        not mean an update is missing.
 
         Args:
             deltas: Array of delta updates
 
         Returns:
-            List of (expected_seq, actual_seq) tuples where gaps exist
+            List of (expected_seq, actual_seq) tuples, one per jump
         """
         if len(deltas) < 2:
             return []
