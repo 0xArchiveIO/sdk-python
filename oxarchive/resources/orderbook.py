@@ -8,6 +8,7 @@ from .._time import to_unix_ms
 from ..http import HttpClient
 from ..types import CursorResponse, OrderBook, ResponseMeta, Timestamp, _record
 from ..orderbook_reconstructor import (
+    _delta_order,
     OrderBookReconstructor,
     OrderbookDelta,
     TickData,
@@ -188,6 +189,71 @@ class OrderBookResource:
             meta=ResponseMeta.of(data),
         )
 
+    @staticmethod
+    def _tick_deltas(response: dict) -> list[OrderbookDelta]:
+        return [
+            OrderbookDelta(
+                timestamp=d["timestamp"],
+                side=d["side"],
+                price=float(d["price"]),
+                size=float(d["size"]),
+                sequence=d["sequence"],
+            )
+            for d in response["data"].get("deltas", [])
+        ]
+
+    @classmethod
+    def _tick_data(cls, response: dict) -> TickData:
+        # Check if tick-level data was returned (nested inside "data" wrapper)
+        tick_data = response.get("data", {})
+        if not isinstance(tick_data, dict) or "checkpoint" not in tick_data or tick_data.get("checkpoint") is None:
+            error_msg = response.get("error") or response.get("message") or (
+                "Tick-level orderbook data was not returned for this request. "
+                "Check the symbol and time range, or use a different granularity."
+            )
+            raise ValueError(error_msg)
+
+        checkpoint = OrderBook.model_validate(tick_data["checkpoint"])
+        return TickData(checkpoint=checkpoint, deltas=cls._tick_deltas(response))
+
+    def _tick_page_params(self, start: Timestamp, end: Timestamp) -> dict:
+        """Query for the first page. Later pages add the server's cursor.
+
+        No `depth`: it would trim the checkpoint the book is built from.
+        """
+        start_ts = self._convert_timestamp(start)
+        end_ts = self._convert_timestamp(end)
+        if start_ts is None or end_ts is None:
+            raise ValueError("start and end timestamps are required")
+        return {
+            "start": start_ts,
+            "end": end_ts,
+            "granularity": "tick",
+            "limit": 1000,
+        }
+
+    @classmethod
+    def _tick_page(
+        cls, book: OrderBookReconstructor, response: dict, params: dict
+    ) -> tuple[list[OrderbookDelta], Optional[dict]]:
+        """Read one page: its deltas in order, and the next page's query.
+
+        The first page starts `book` at its checkpoint; later pages carry
+        deltas only, which continue the running book.
+        """
+        if "cursor" not in params:
+            tick_data = cls._tick_data(response)
+            book.initialize(tick_data.checkpoint)
+            deltas = tick_data.deltas
+        else:
+            deltas = cls._tick_deltas(response)
+        cursor = response["data"].get("next_cursor")
+        cursor_seq = response["data"].get("next_cursor_seq")
+        following = {**params, "cursor": cursor, "cursor_seq": cursor_seq}
+        if not deltas or cursor is None or following == params:
+            following = None
+        return sorted(deltas, key=_delta_order), following
+
     def history_tick(
         self,
         symbol: str,
@@ -239,29 +305,7 @@ class OrderBookResource:
                 "granularity": "tick",
             },
         )
-
-        # Check if tick-level data was returned (nested inside "data" wrapper)
-        tick_data = response.get("data", {})
-        if not isinstance(tick_data, dict) or "checkpoint" not in tick_data or tick_data.get("checkpoint") is None:
-            error_msg = response.get("error") or response.get("message") or (
-                "Tick-level orderbook data was not returned for this request. "
-                "Check the symbol and time range, or use a different granularity."
-            )
-            raise ValueError(error_msg)
-
-        checkpoint = OrderBook.model_validate(tick_data["checkpoint"])
-        deltas = [
-            OrderbookDelta(
-                timestamp=d["timestamp"],
-                side=d["side"],
-                price=float(d["price"]),
-                size=float(d["size"]),
-                sequence=d["sequence"],
-            )
-            for d in tick_data.get("deltas", [])
-        ]
-
-        return TickData(checkpoint=checkpoint, deltas=deltas)
+        return self._tick_data(response)
 
     async def ahistory_tick(
         self,
@@ -283,29 +327,7 @@ class OrderBookResource:
                 "granularity": "tick",
             },
         )
-
-        # Check if tick-level data was returned (nested inside "data" wrapper)
-        tick_data = response.get("data", {})
-        if not isinstance(tick_data, dict) or "checkpoint" not in tick_data or tick_data.get("checkpoint") is None:
-            error_msg = response.get("error") or response.get("message") or (
-                "Tick-level orderbook data was not returned for this request. "
-                "Check the symbol and time range, or use a different granularity."
-            )
-            raise ValueError(error_msg)
-
-        checkpoint = OrderBook.model_validate(tick_data["checkpoint"])
-        deltas = [
-            OrderbookDelta(
-                timestamp=d["timestamp"],
-                side=d["side"],
-                price=float(d["price"]),
-                size=float(d["size"]),
-                sequence=d["sequence"],
-            )
-            for d in tick_data.get("deltas", [])
-        ]
-
-        return TickData(checkpoint=checkpoint, deltas=deltas)
+        return self._tick_data(response)
 
     def history_reconstructed(
         self,
@@ -353,7 +375,7 @@ class OrderBookResource:
             ... )
         """
         symbol = self._resolve_symbol(symbol, kwargs)
-        tick_data = self.history_tick(symbol, start=start, end=end, depth=depth)
+        tick_data = self.history_tick(symbol, start=start, end=end)
         reconstructor = OrderBookReconstructor()
         options = ReconstructOptions(depth=depth, emit_all=emit_all)
         return reconstructor.reconstruct_all(tick_data.checkpoint, tick_data.deltas, options)
@@ -370,7 +392,7 @@ class OrderBookResource:
     ) -> list[ReconstructedOrderBook]:
         """Async version of history_reconstructed(). See history_reconstructed() for details."""
         symbol = self._resolve_symbol(symbol, kwargs)
-        tick_data = await self.ahistory_tick(symbol, start=start, end=end, depth=depth)
+        tick_data = await self.ahistory_tick(symbol, start=start, end=end)
         reconstructor = OrderBookReconstructor()
         options = ReconstructOptions(depth=depth, emit_all=emit_all)
         return reconstructor.reconstruct_all(tick_data.checkpoint, tick_data.deltas, options)
@@ -408,7 +430,7 @@ class OrderBookResource:
             ...         break  # Early exit if needed
         """
         symbol = self._resolve_symbol(symbol, kwargs)
-        tick_data = self.history_tick(symbol, start=start, end=end, depth=depth)
+        tick_data = self.history_tick(symbol, start=start, end=end)
         reconstructor = OrderBookReconstructor()
         yield from reconstructor.iterate(tick_data.checkpoint, tick_data.deltas, depth)
 
@@ -431,11 +453,6 @@ class OrderBookResource:
             ...     # Process each snapshot
             ...     if some_condition(snapshot):
             ...         break  # Early exit if needed
-            >>>
-            >>> # Check for gaps
-            >>> gaps = OrderBookReconstructor.detect_gaps(tick_data.deltas)
-            >>> if gaps:
-            ...     print("Sequence gaps detected:", gaps)
         """
         return OrderBookReconstructor()
 
@@ -465,10 +482,10 @@ class OrderBookResource:
             Reconstructed orderbook snapshots
 
         Example:
-            >>> # Process 24 hours of tick data with automatic pagination
+            >>> # Process one minute of tick data with automatic pagination
             >>> for snapshot in client.lighter.orderbook.iterate_tick_history(
             ...     "BTC",
-            ...     start=datetime.now(timezone.utc) - timedelta(days=1),
+            ...     start=datetime.now(timezone.utc) - timedelta(minutes=1),
             ...     end=datetime.now(timezone.utc)
             ... ):
             ...     print(snapshot.timestamp, "Mid:", snapshot.mid_price)
@@ -481,44 +498,20 @@ class OrderBookResource:
             ... ))
         """
         symbol = self._resolve_symbol(symbol, kwargs)
-        start_ts = self._convert_timestamp(start)
-        end_ts = self._convert_timestamp(end)
-        if start_ts is None or end_ts is None:
-            raise ValueError("start and end timestamps are required")
-
-        cursor = start_ts
-        reconstructor = OrderBookReconstructor()
-        max_deltas_per_page = 1000
-        is_first_page = True
-
-        while cursor < end_ts:
-            tick_data = self.history_tick(symbol, start=cursor, end=end_ts, depth=depth)
-
-            if len(tick_data.deltas) == 0:
-                # No deltas - yield checkpoint only on first page if no data
-                if is_first_page:
-                    reconstructor.initialize(tick_data.checkpoint)
-                    yield reconstructor.get_snapshot(depth)
-                break
-
-            # Yield each reconstructed snapshot
-            # Skip initial checkpoint on subsequent pages to avoid duplicates
-            skip_first = not is_first_page
-            for snapshot in reconstructor.iterate(tick_data.checkpoint, tick_data.deltas, depth):
-                if skip_first:
-                    skip_first = False
-                    continue
-                yield snapshot
-
-            is_first_page = False
-
-            # Move cursor past the last delta
-            last_delta = tick_data.deltas[-1]
-            cursor = last_delta.timestamp + 1
-
-            # If we got fewer than max deltas, we've reached the end
-            if len(tick_data.deltas) < max_deltas_per_page:
-                break
+        path = f"{self._base_path}/orderbook/{self._coin_transform(symbol)}/history"
+        params: Optional[dict] = self._tick_page_params(start, end)
+        if params["start"] >= params["end"]:
+            return
+        book = OrderBookReconstructor()
+        while params:
+            response = self._http.get(path, params=params)
+            first_page = "cursor" not in params
+            deltas, params = self._tick_page(book, response, params)
+            if first_page:
+                yield book.get_snapshot(depth)
+            for delta in deltas:
+                book.apply_delta(delta)
+                yield book.get_snapshot(depth)
 
     async def aiterate_tick_history(
         self,
@@ -546,10 +539,10 @@ class OrderBookResource:
             Reconstructed orderbook snapshots
 
         Example:
-            >>> # Process 24 hours of tick data with automatic pagination
+            >>> # Process one minute of tick data with automatic pagination
             >>> async for snapshot in client.lighter.orderbook.aiterate_tick_history(
             ...     "BTC",
-            ...     start=datetime.now(timezone.utc) - timedelta(days=1),
+            ...     start=datetime.now(timezone.utc) - timedelta(minutes=1),
             ...     end=datetime.now(timezone.utc)
             ... ):
             ...     print(snapshot.timestamp, "Mid:", snapshot.mid_price)
@@ -557,44 +550,20 @@ class OrderBookResource:
             ...         break  # Early exit supported
         """
         symbol = self._resolve_symbol(symbol, kwargs)
-        start_ts = self._convert_timestamp(start)
-        end_ts = self._convert_timestamp(end)
-        if start_ts is None or end_ts is None:
-            raise ValueError("start and end timestamps are required")
-
-        cursor = start_ts
-        reconstructor = OrderBookReconstructor()
-        max_deltas_per_page = 1000
-        is_first_page = True
-
-        while cursor < end_ts:
-            tick_data = await self.ahistory_tick(symbol, start=cursor, end=end_ts, depth=depth)
-
-            if len(tick_data.deltas) == 0:
-                # No deltas - yield checkpoint only on first page if no data
-                if is_first_page:
-                    reconstructor.initialize(tick_data.checkpoint)
-                    yield reconstructor.get_snapshot(depth)
-                break
-
-            # Yield each reconstructed snapshot
-            # Skip initial checkpoint on subsequent pages to avoid duplicates
-            skip_first = not is_first_page
-            for snapshot in reconstructor.iterate(tick_data.checkpoint, tick_data.deltas, depth):
-                if skip_first:
-                    skip_first = False
-                    continue
-                yield snapshot
-
-            is_first_page = False
-
-            # Move cursor past the last delta
-            last_delta = tick_data.deltas[-1]
-            cursor = last_delta.timestamp + 1
-
-            # If we got fewer than max deltas, we've reached the end
-            if len(tick_data.deltas) < max_deltas_per_page:
-                break
+        path = f"{self._base_path}/orderbook/{self._coin_transform(symbol)}/history"
+        params: Optional[dict] = self._tick_page_params(start, end)
+        if params["start"] >= params["end"]:
+            return
+        book = OrderBookReconstructor()
+        while params:
+            response = await self._http.aget(path, params=params)
+            first_page = "cursor" not in params
+            deltas, params = self._tick_page(book, response, params)
+            if first_page:
+                yield book.get_snapshot(depth)
+            for delta in deltas:
+                book.apply_delta(delta)
+                yield book.get_snapshot(depth)
 
     @staticmethod
     def _resolve_symbol(symbol, kwargs):
