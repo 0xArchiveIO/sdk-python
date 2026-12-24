@@ -7,22 +7,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-### Added
-- Typed attributes on `OxArchiveError` for refused requests: `minimum_plan`,
-  `earliest_start_ms`, `latest_end_ms`, `max_range_ms`, `retry_query`
-  (`RetryQuery`), and on rate limits `hint` and `data_catalog_url`. Each is
-  `None` when the API does not send it.
-- `reason` on `OxArchiveError`, and `signup_url` and `docs_url` when a request
-  was sent without an API key.
+## [1.24.0] - 2026-12-24
 
-### Changed
-- The missing-key message now says to use your existing key or get a free key
-  without a card, with signup and docs links.
-
-## [1.24.0] - 2026-12-21
-
-Request identification, a local trade file check and an optional LumiBot
-data source.
+Request identification, typed details on refused requests, a local trade
+file check and an optional LumiBot data source.
 
 ### Added
 - REST requests send a `User-Agent` with the SDK version, the Python
@@ -50,6 +38,16 @@ data source.
   `funding_observations()` once each hour has closed; they are observations,
   not settlement payments. LumiBot is not a dependency of `oxarchive`:
   install it separately (`pip install lumibot==4.6.135`, Python 3.12).
+- Typed attributes on `OxArchiveError` for refused requests: `minimum_plan`,
+  `earliest_start_ms`, `latest_end_ms`, `max_range_ms`, `retry_query`
+  (`RetryQuery`), and on rate limits `hint` and `data_catalog_url`. Each is
+  `None` when the API does not send it.
+- `reason` on `OxArchiveError`, and `signup_url` and `docs_url` when a request
+  was sent without an API key.
+
+### Changed
+- The missing-key message now says to use your existing key or get a free key
+  without a card, with signup and docs links.
 
 ## [1.23.0] - 2026-12-19
 
