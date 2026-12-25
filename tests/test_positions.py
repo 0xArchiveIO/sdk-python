@@ -884,7 +884,7 @@ def test_rh_lighter_positions_use_the_robinhood_chain_root() -> None:
     assert isinstance(now.data.account, AccountSummary)
     assert now.data.account.account_index == "7"
     assert now.data.account.account_value is None
-    assert not hasattr(client.rh_lighter, "accounts")
+    assert not hasattr(client.rh_lighter.accounts, "by_l1")
     assert callable(rh.account) and callable(client.lighter.positions.account)
 
 

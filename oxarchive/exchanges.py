@@ -27,6 +27,7 @@ from .resources import (
     Hip4OutcomesResource,
     Hip4QuestionsResource,
     HyperliquidPositionsResource,
+    HyperliquidWalletsResource,
     InstrumentsResource,
     L2OrderBookResource,
     L3OrderBookResource,
@@ -34,6 +35,7 @@ from .resources import (
     LighterAccountsResource,
     LighterInstrumentsResource,
     LighterLiquidationsResource,
+    LighterPerformanceResource,
     LighterPositionsResource,
     LiquidationsResource,
     OpenInterestResource,
@@ -142,7 +144,7 @@ class HyperliquidClient:
         self.cvd = CvdResource(http, base_path)
         """Cumulative volume delta: taker buy and sell notional per bucket."""
 
-        self.wallets = WalletsResource(http, base_path)
+        self.wallets = HyperliquidWalletsResource(http, base_path)
         """Wallet classification: daily behavior metrics for active wallets."""
 
         self.trade_intent = TradeIntentResource(http, base_path)
@@ -1152,7 +1154,7 @@ class LighterClient(_LighterDeploymentClient):
         market-wide listings. From 2025-01-17; live every 2 minutes."""
 
         self.accounts = LighterAccountsResource(http, base_path)
-        """Resolve an L1 address to the Lighter account indices it owns."""
+        """Account P&L, performance and L1 address lookup."""
 
 
 class RhLighterClient(_LighterDeploymentClient):
@@ -1185,6 +1187,9 @@ class RhLighterClient(_LighterDeploymentClient):
 
     def __init__(self, http: HttpClient):
         super().__init__(http)
+
+        self.accounts = LighterPerformanceResource(http, self._base_path)
+        """Account P&L and performance by account index."""
 
         self.positions = LighterPositionsResource(http, self._base_path, l1_resolver=False)
         """Account positions by Lighter account index (perp markets). From

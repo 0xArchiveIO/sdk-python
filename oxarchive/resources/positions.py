@@ -56,6 +56,9 @@ from ..types import (
     PositionChange,
     ResponseMeta,
     Timestamp,
+    WalletPerformance,
+    WalletPnlInterval,
+    WalletPnlPoint,
     WalletPositions,
 )
 
@@ -115,6 +118,7 @@ def _list_of(model: Any) -> Callable[[Any], list[Any]]:
     return parse
 
 
+_wallet_pnl = _list_of(WalletPnlPoint)
 _positions = _list_of(Position)
 _changes = _list_of(PositionChange)
 _funding_payments = _list_of(FundingPayment)
@@ -1590,8 +1594,134 @@ class LighterPositionsResource(_PositionsBase):
         )
 
 
-class LighterAccountsResource(_PositionsBase):
-    """Lighter L1 address resolver (``client.lighter.accounts``, mainnet only).
+class LighterPerformanceResource(_PositionsBase):
+    """Account P&L and performance by Lighter account index."""
+
+    def __init__(self, http: HttpClient, base_path: str, *, l1_resolver: bool = False) -> None:
+        super().__init__(http, base_path, _upper)
+        self._l1_hint = l1_resolver
+
+    def _account_endpoint(
+        self,
+        account_index: AccountIndex,
+        suffix: str,
+        parse: Callable[[Any], Any],
+        start: Optional[Timestamp],
+        end: Optional[Timestamp],
+        **filters: Union[str, int, None],
+    ) -> _Endpoint:
+        index = _account_index(account_index, self._l1_hint)
+        return _Endpoint(
+            f"{self._base_path}/accounts/{index}/{suffix}",
+            {"start": _to_ms(start), "end": _to_ms(end), **filters},
+            parse,
+        )
+
+    def pnl(
+        self,
+        account_index: AccountIndex,
+        *,
+        start: Optional[Timestamp] = None,
+        end: Optional[Timestamp] = None,
+        interval: Optional[WalletPnlInterval] = None,
+        symbol: Optional[str] = None,
+    ) -> CursorResponse[list[WalletPnlPoint]]:
+        """Return realized P&L buckets, oldest first.
+
+        Use ``1h``, ``4h`` or ``1d`` (default). Explicit starts round up to the
+        next UTC bucket. No pagination. The API refuses windows over 366 days
+        or over 2,000 full intervals after alignment (83 days and 8 hours at
+        ``1h``; 333 days and 8 hours at ``4h``). A long window on an active
+        wallet can return 400 or 503. Narrow it or add ``symbol``.
+        ``fees_usd`` already includes ``builder_fees_usd``. Do not add the two.
+        Included with Build, Pro, Scale and Enterprise.
+        Funding is null on both Lighter deployments.
+        """
+        return self._fetch(
+            self._account_endpoint(
+                account_index,
+                "pnl",
+                _wallet_pnl,
+                start,
+                end,
+                interval=interval,
+                symbol=self._symbol_param(symbol),
+            )
+        )
+
+    async def apnl(
+        self,
+        account_index: AccountIndex,
+        *,
+        start: Optional[Timestamp] = None,
+        end: Optional[Timestamp] = None,
+        interval: Optional[WalletPnlInterval] = None,
+        symbol: Optional[str] = None,
+    ) -> CursorResponse[list[WalletPnlPoint]]:
+        """Async version of :meth:`pnl`."""
+        return await self._afetch(
+            self._account_endpoint(
+                account_index,
+                "pnl",
+                _wallet_pnl,
+                start,
+                end,
+                interval=interval,
+                symbol=self._symbol_param(symbol),
+            )
+        )
+
+    def performance(
+        self,
+        account_index: AccountIndex,
+        *,
+        start: Optional[Timestamp] = None,
+        end: Optional[Timestamp] = None,
+        symbol: Optional[str] = None,
+    ) -> CursorResponse[WalletPerformance]:
+        """Return realized P&L totals and statistics from UTC days.
+
+        At most 366 days. Explicit starts round up to midnight UTC, and the
+        last day can be partial. No interval or pagination. A long window on
+        an active wallet can return 400 or 503. Narrow it or add ``symbol``.
+        ``fees_usd`` already includes ``builder_fees_usd``. Do not add the two.
+        Included with Build, Pro, Scale and Enterprise.
+        Funding is null on both Lighter deployments.
+        """
+        return self._fetch(
+            self._account_endpoint(
+                account_index,
+                "performance",
+                WalletPerformance.model_validate,
+                start,
+                end,
+                symbol=self._symbol_param(symbol),
+            )
+        )
+
+    async def aperformance(
+        self,
+        account_index: AccountIndex,
+        *,
+        start: Optional[Timestamp] = None,
+        end: Optional[Timestamp] = None,
+        symbol: Optional[str] = None,
+    ) -> CursorResponse[WalletPerformance]:
+        """Async version of :meth:`performance`."""
+        return await self._afetch(
+            self._account_endpoint(
+                account_index,
+                "performance",
+                WalletPerformance.model_validate,
+                start,
+                end,
+                symbol=self._symbol_param(symbol),
+            )
+        )
+
+
+class LighterAccountsResource(LighterPerformanceResource):
+    """Account P&L, performance and L1 address lookup on Lighter mainnet.
 
     Example:
         >>> owned = client.lighter.accounts.by_l1("0xabc...")
@@ -1601,7 +1731,7 @@ class LighterAccountsResource(_PositionsBase):
     """
 
     def __init__(self, http: HttpClient, base_path: str = "/v1/lighter"):
-        super().__init__(http, base_path, _upper)
+        super().__init__(http, base_path, l1_resolver=True)
 
     def _by_l1_ep(self, l1_address: str, cursor: Optional[str], limit: Optional[int]) -> _Endpoint:
         return _Endpoint(
