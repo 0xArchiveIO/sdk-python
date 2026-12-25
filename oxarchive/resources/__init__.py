@@ -27,6 +27,7 @@ from .positioning import PositioningResource
 from .positions import (
     HyperliquidPositionsResource,
     LighterAccountsResource,
+    LighterPerformanceResource,
     LighterPositionsResource,
 )
 from .sec import (
@@ -49,7 +50,7 @@ from .symbols import SymbolsResource
 from .trade_intent import TradeIntentResource
 from .trades import TradesResource
 from .usdc_flows import UsdcFlowsResource
-from .wallets import WalletsResource
+from .wallets import HyperliquidWalletsResource, WalletsResource
 from .web3 import Web3Resource
 from .webhooks import WebhooksResource
 
@@ -85,10 +86,12 @@ __all__ = [
     "HyperliquidPositionsResource",
     "LighterPositionsResource",
     "LighterAccountsResource",
+    "LighterPerformanceResource",
     "CvdResource",
     "Hip3OracleResource",
     "Hip4QuestionsResource",
     "WalletsResource",
+    "HyperliquidWalletsResource",
     "SymbolsResource",
     "WebhooksResource",
     "TradeIntentResource",

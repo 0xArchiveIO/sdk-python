@@ -1655,6 +1655,26 @@ Things to know:
 - **Funding payments.** `funding_payments()` returns one `FundingPayment` per position per hourly settlement, ordered by `timestamp` then `symbol`, with `position_size`, `funding_rate`, `funding_amount` and `direction` (`received`, `paid` or `none`). `funding_amount` is the wallet's cash flow in the market's collateral, which is not USDC on every HIP-3 market: positive when received, negative when paid. `start` defaults to 24 hours before `end` and `end` to now; one request covers at most 31 days, and a longer window is refused with HTTP 400 (`invalid_parameter`). A funding cursor is bound to the window, so pass the same explicit `start` and `end` with it: the SDK raises `ValueError` for a `cursor` without `end`. `iterate_funding_payments()` takes `start` and `end` (`start` must be before `end`), splits the range into windows of at most 31 days, and follows every page of each. Funding payments start 2025-09-27 10:00 UTC on Hyperliquid and 2025-10-13 13:00 UTC on HIP-3; a window that ends before then returns no rows, with `meta.coverage_from` and `meta.notice`. Billed at 1,000 rows per credit, with a minimum of 1 credit per request.
 - **Billing and limits.** Position rows are billed like trades, 1,000 rows per credit; `account()`, `account_history()`, and `by_l1()` are billed at the per-request minimum. Wallet routes return up to 5,000 rows per page (default 500), market routes up to 2,000 (default 100), bulk `all()` up to 2,000 (default 1,000), and summary series up to 168 hours per page.
 
+### Wallet performance
+
+Use `client.hyperliquid.wallets` or `client.hyperliquid.hip3.wallets` for `pnl`, `performance` and `fills`. Hyperliquid core also has `transfers` and `transfers_summary`. Use `iterate_fills` or `iterate_transfers` to follow cursors within one window.
+
+For Lighter, use `client.lighter.accounts` or `client.rh_lighter.accounts` with an account index. Both have `pnl` and `performance`. L1 address lookup remains mainnet only.
+
+Set `OXARCHIVE_API_KEY` before running this example.
+
+```python
+from oxarchive import Client
+
+address = "0x010461c14e146ac35fe42271bdc1134ee31c703a"
+with Client() as client:
+    page = client.hyperliquid.wallets.pnl(address, interval="1d")
+    for bucket in page.data:
+        print(bucket.timestamp, bucket.net_pnl_usd)
+```
+
+Included with Build, Pro, Scale and Enterprise. `fees_usd` already includes `builder_fees_usd`. Do not add the two.
+
 ### Wallet Classification
 
 Precomputed daily behavior metrics for active wallets on Hyperliquid core and HIP-3: orders, fills, cancel and fill rates, maker ratio, order sizes, cancel speed, fees, realized PnL, TWAP, priority gas and builder usage. Filter and sort server side, and page with `limit` and `offset`.

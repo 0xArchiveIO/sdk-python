@@ -2957,6 +2957,125 @@ class LighterL1Accounts(BaseModel):
     """Accounts on this page, ascending by account index."""
 
 
+WalletPnlInterval = Literal["1h", "4h", "1d"]
+
+
+class WalletPnlPoint(BaseModel):
+    """One UTC bucket of realized P&L."""
+
+    timestamp: datetime
+    realized_pnl_usd: str
+    fees_usd: str
+    builder_fees_usd: str
+    """Already included in ``fees_usd``. Do not add the two."""
+    funding_usd: Optional[str] = None
+    """Null on both Lighter deployments, where funding is not recorded per account."""
+    net_pnl_usd: str
+    cumulative_net_pnl_usd: str
+    volume_usd: str
+    fills: int
+    closing_fills: int
+    winning_closes: int
+    liquidations: int
+
+
+class WalletPnlDay(BaseModel):
+    """One UTC day and its net P&L."""
+
+    date: date
+    net_pnl_usd: str
+
+
+class WalletPerformance(BaseModel):
+    """Totals and statistics over one window, computed from UTC days."""
+
+    window_start: datetime
+    window_end: datetime
+    realized_pnl_usd: str
+    fees_usd: str
+    builder_fees_usd: str
+    """Already included in ``fees_usd``. Do not add the two."""
+    funding_usd: Optional[str] = None
+    """Null on both Lighter deployments, where funding is not recorded per account."""
+    net_pnl_usd: str
+    volume_usd: str
+    return_on_volume: Optional[str] = None
+    fills: int
+    closing_fills: int
+    winning_closes: int
+    win_rate: Optional[str] = None
+    liquidations: int
+    active_days: int
+    best_day: Optional[WalletPnlDay] = None
+    worst_day: Optional[WalletPnlDay] = None
+    max_drawdown_usd: str
+    daily_pnl_sharpe: Optional[str] = None
+    first_trade_at: Optional[datetime] = None
+    last_trade_at: Optional[datetime] = None
+
+
+class WalletFill(BaseModel):
+    """One recorded perpetual fill."""
+
+    timestamp: datetime
+    trade_id: int
+    symbol: str
+    side: Literal["buy", "sell"]
+    price: Optional[str] = None
+    size: Optional[str] = None
+    notional_usd: Optional[str] = None
+    direction: Optional[str] = None
+    taker: bool
+    closed_pnl: Optional[str] = None
+    fee: Optional[str] = None
+    fee_token: Optional[str] = None
+    start_position: Optional[str] = None
+    liquidation: bool
+    order_id: int
+    tx_hash: Optional[str] = None
+
+
+class WalletTransfer(BaseModel):
+    """One ledger event involving the account."""
+
+    id: str
+    timestamp: datetime
+    type: str
+    direction: Literal["in", "out", "internal", "other"]
+    counterparty: Optional[str] = None
+    token: Optional[str] = None
+    amount: Optional[str] = None
+    usd_value: Optional[str] = None
+    fee: Optional[str] = None
+    fee_token: Optional[str] = None
+    tx_hash: str
+
+
+class WalletTransferTypeTotal(BaseModel):
+    """Transfer totals for one event type and direction."""
+
+    type: str
+    direction: Literal["in", "out", "internal", "other"]
+    events: int
+    usd_value: str
+    fees_usd: str
+
+
+class WalletTransferSummary(BaseModel):
+    """Transfer totals over one window."""
+
+    window_start: datetime
+    window_end: datetime
+    deposits_usd: str
+    withdrawals_usd: str
+    transfers_in_usd: str
+    transfers_out_usd: str
+    net_flow_usd: str
+    fees_usd: str
+    events: int
+    by_type: list[WalletTransferTypeTotal]
+
+
 class ResponseMeta(BaseModel):
     """Response metadata (the ``meta`` object of an API response).
 
