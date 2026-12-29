@@ -113,3 +113,23 @@ def test_depth_trims_the_output_not_the_book(method):
     books = list(getattr(client.lighter.orderbook, method)("WTI", start=500, end=3000, depth=1))
     assert [[level.px for level in b.asks] for b in books] == [["76.805"], ["76.804"], ["76.805"], []]
     assert "depth" not in api.calls[0][1]
+
+
+def test_reconstructed_history_reads_every_page():
+    client, api = mock_client(tick_api(PAGES))
+    check_paging(client.lighter.orderbook.history_reconstructed("WTI", start=500, end=3000), api)
+    client, api = mock_client(tick_api(PAGES))
+    check_paging(list(client.lighter.orderbook.iterate_reconstructed("WTI", start=500, end=3000)), api)
+    client, api = mock_client(tick_api(PAGES))
+    check_paging(asyncio.run(client.lighter.orderbook.ahistory_reconstructed("WTI", start=500, end=3000)), api)
+
+
+def test_reconstructed_final_book_reads_every_page():
+    client, api = mock_client(tick_api(PAGES))
+    [last] = client.lighter.orderbook.history_reconstructed("WTI", start=500, end=3000, emit_all=False)
+    assert (last.sequence, len(api.calls)) == (43980, 3)
+    client, api = mock_client(tick_api(PAGES))
+    [last] = asyncio.run(
+        client.lighter.orderbook.ahistory_reconstructed("WTI", start=500, end=3000, emit_all=False)
+    )
+    assert (last.sequence, len(api.calls)) == (43980, 3)

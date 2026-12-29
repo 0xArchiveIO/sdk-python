@@ -13,7 +13,6 @@ from ..orderbook_reconstructor import (
     OrderbookDelta,
     TickData,
     ReconstructedOrderBook,
-    ReconstructOptions,
 )
 
 # Lighter orderbook granularity levels (Lighter only)
@@ -345,8 +344,8 @@ class OrderBookResource:
         Fetches raw tick data and reconstructs full orderbook state at each delta.
         All reconstruction happens client-side for optimal server performance.
 
-        For large time ranges, consider using `history_tick()` with the
-        `OrderBookReconstructor.iterate()` method for memory efficiency.
+        Reads every page of the range. For large time ranges, use
+        `iterate_reconstructed()`, which yields one snapshot at a time.
 
         Args:
             symbol: The symbol (e.g., 'BTC', 'ETH')
@@ -374,11 +373,20 @@ class OrderBookResource:
             ...     "BTC", start=start, end=end, emit_all=False
             ... )
         """
+        if emit_all:
+            return list(
+                self.iterate_tick_history(symbol, start=start, end=end, depth=depth, **kwargs)
+            )
         symbol = self._resolve_symbol(symbol, kwargs)
-        tick_data = self.history_tick(symbol, start=start, end=end)
-        reconstructor = OrderBookReconstructor()
-        options = ReconstructOptions(depth=depth, emit_all=emit_all)
-        return reconstructor.reconstruct_all(tick_data.checkpoint, tick_data.deltas, options)
+        path = f"{self._base_path}/orderbook/{self._coin_transform(symbol)}/history"
+        params: Optional[dict] = self._tick_page_params(start, end)
+        book = OrderBookReconstructor()
+        while params:
+            response = self._http.get(path, params=params)
+            deltas, params = self._tick_page(book, response, params)
+            for delta in deltas:
+                book.apply_delta(delta)
+        return [book.get_snapshot(depth)]
 
     async def ahistory_reconstructed(
         self,
@@ -391,11 +399,23 @@ class OrderBookResource:
         **kwargs,
     ) -> list[ReconstructedOrderBook]:
         """Async version of history_reconstructed(). See history_reconstructed() for details."""
+        if emit_all:
+            return [
+                snapshot
+                async for snapshot in self.aiterate_tick_history(
+                    symbol, start=start, end=end, depth=depth, **kwargs
+                )
+            ]
         symbol = self._resolve_symbol(symbol, kwargs)
-        tick_data = await self.ahistory_tick(symbol, start=start, end=end)
-        reconstructor = OrderBookReconstructor()
-        options = ReconstructOptions(depth=depth, emit_all=emit_all)
-        return reconstructor.reconstruct_all(tick_data.checkpoint, tick_data.deltas, options)
+        path = f"{self._base_path}/orderbook/{self._coin_transform(symbol)}/history"
+        params: Optional[dict] = self._tick_page_params(start, end)
+        book = OrderBookReconstructor()
+        while params:
+            response = await self._http.aget(path, params=params)
+            deltas, params = self._tick_page(book, response, params)
+            for delta in deltas:
+                book.apply_delta(delta)
+        return [book.get_snapshot(depth)]
 
     def iterate_reconstructed(
         self,
@@ -409,7 +429,7 @@ class OrderBookResource:
         """
         Iterate over reconstructed orderbook states (memory-efficient).
 
-        Fetches tick data and yields snapshots one at a time.
+        Fetches every page of tick data and yields snapshots one at a time.
         Use this for large time ranges to avoid loading all snapshots into memory.
 
         Args:
@@ -429,10 +449,7 @@ class OrderBookResource:
             ...     if some_condition:
             ...         break  # Early exit if needed
         """
-        symbol = self._resolve_symbol(symbol, kwargs)
-        tick_data = self.history_tick(symbol, start=start, end=end)
-        reconstructor = OrderBookReconstructor()
-        yield from reconstructor.iterate(tick_data.checkpoint, tick_data.deltas, depth)
+        yield from self.iterate_tick_history(symbol, start=start, end=end, depth=depth, **kwargs)
 
     def create_reconstructor(self) -> OrderBookReconstructor:
         """

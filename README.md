@@ -437,7 +437,7 @@ for snapshot in client.lighter.orderbook.iterate_tick_history(
     if some_condition:
         break  # Early exit supported
 
-# Option 4: Manual iteration (single page, for custom logic)
+# Option 4: Memory-efficient iteration over the whole range
 for snapshot in client.lighter.orderbook.iterate_reconstructed(
     "BTC", start=start, end=end
 ):
@@ -462,10 +462,10 @@ async for snapshot in client.lighter.orderbook.aiterate_tick_history("BTC", star
 | Method | Description |
 |--------|-------------|
 | `history_tick(coin, ...)` | Get raw checkpoint + deltas (single page, max 1,000 deltas) |
-| `history_reconstructed(coin, ...)` | Get fully reconstructed snapshots (single page) |
+| `history_reconstructed(coin, ...)` | Get fully reconstructed snapshots (reads the whole range) |
 | `iterate_tick_history(coin, ...)` | Auto-paginating iterator for large time ranges |
 | `aiterate_tick_history(coin, ...)` | Async auto-paginating iterator |
-| `iterate_reconstructed(coin, ...)` | Memory-efficient iterator (single page) |
+| `iterate_reconstructed(coin, ...)` | Memory-efficient iterator (reads the whole range) |
 | `create_reconstructor()` | Create a reconstructor instance for manual control |
 
 **Note:** The API returns a maximum of 1,000 deltas per request. For time ranges with more deltas, use `iterate_tick_history()` / `aiterate_tick_history()` which handle pagination automatically.
