@@ -11,6 +11,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 - Wallet P&L and performance on Hyperliquid, HIP-3, Lighter and Lighter on Robinhood Chain, wallet fills on Hyperliquid and HIP-3, and wallet transfers with totals on Hyperliquid.
 
+### Fixed
+
+- `history_reconstructed`, `ahistory_reconstructed` and `iterate_reconstructed` read the whole requested range. They returned books for the first page of updates only, without an error. They now make one request per 1,000 updates, so a long range costs more requests; `iterate_reconstructed` yields books as they arrive.
+
 ## [1.24.1] - 2026-12-24
 
 Fixes for Lighter order books rebuilt from tick history.
