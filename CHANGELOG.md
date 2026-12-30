@@ -7,15 +7,40 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-### Added
+## [1.25.0] - 2026-12-30
 
-- Wallet P&L and performance on Hyperliquid, HIP-3, Lighter and Lighter on Robinhood Chain, wallet fills on Hyperliquid and HIP-3, and wallet transfers with totals on Hyperliquid.
+Wallet P&L, performance, fills and transfers, and Lighter order books rebuilt
+over the whole requested range. Versions 1.24.0 and 1.24.1 were never
+published to PyPI, so 1.25.0 is also the first release with their changes:
+request identification, typed details on refused requests, a local trade file
+check, an optional LumiBot data source, and fixes for Lighter order books
+rebuilt from tick history. They are listed under 1.24.1 and 1.24.0 below.
+
+### Added
+- Wallet P&L and performance on Hyperliquid, HIP-3, Lighter and Lighter on
+  Robinhood Chain, wallet fills on Hyperliquid and HIP-3, and wallet transfers
+  with totals on Hyperliquid. Included with Build, Pro, Scale and Enterprise.
+  - `client.hyperliquid.wallets` and `client.hyperliquid.hip3.wallets`: `pnl`,
+    `performance`, `fills` and `iterate_fills`, with async versions (`apnl`,
+    `aperformance`, `afills`, `aiterate_fills`). Hyperliquid core also has
+    `transfers`, `iterate_transfers` and `transfers_summary` (`atransfers`,
+    `aiterate_transfers`, `atransfers_summary`).
+  - `client.lighter.accounts` and `client.rh_lighter.accounts`: `pnl` and
+    `performance` by account index, with `apnl` and `aperformance`.
+  - `fees_usd` already includes `builder_fees_usd`. Do not add the two.
 
 ### Fixed
-
 - `history_reconstructed`, `ahistory_reconstructed` and `iterate_reconstructed` read the whole requested range. They returned books for the first page of updates only, without an error. They now make one request per 1,000 updates, so a long range costs more requests; `iterate_reconstructed` yields books as they arrive.
 
+### Changed
+- Coverage dates in the README and docstrings: every Hyperliquid core trade
+  from 2025-03-22 10:48 UTC, plus a subset of earlier trades back to
+  2023-04-15 03:31 UTC (capped per wallet), and order events and L4 diffs over
+  REST from 2026-03-10 22:00 UTC.
+
 ## [1.24.1] - 2026-12-24
+
+Not published on its own: these changes ship in 1.25.0.
 
 Fixes for Lighter order books rebuilt from tick history.
 
@@ -35,6 +60,8 @@ Fixes for Lighter order books rebuilt from tick history.
   within one market. The README no longer presents them as missing data.
 
 ## [1.24.0] - 2026-12-24
+
+Not published on its own: these changes ship in 1.25.0.
 
 Request identification, typed details on refused requests, a local trade
 file check and an optional LumiBot data source.
